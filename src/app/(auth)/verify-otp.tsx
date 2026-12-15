@@ -102,7 +102,7 @@ export default function VerifyOtpScreen() {
       } else if (data.session) {
         // FIX 2: Bypassing strict routing temporarily until we build the tabs screen
         alert("Login Successful! 🎉");
-        router.replace('/(tabs)' as any); 
+       router.replace('/(tabs)/home'); 
       }
     }
   };
