@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { supabase } from '../lib/supabase';
+import { getPostAuthRoute } from '../lib/authRouting';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
@@ -122,13 +123,12 @@ export default function SplashScreen() {
         hasSession = false;
       }
 
-      if (!isMounted) return;
-
-      if (hasSession) {
-        router.replace('/(tabs)/home');
-      } else {
-        router.replace('/(auth)/login');
-      }
+     if (hasSession) {
+     const nextRoute = await getPostAuthRoute();
+     router.replace(nextRoute as any);
+   } else {
+     router.replace('/(auth)/login');
+   }
     };
 
     checkSessionAndNavigate();

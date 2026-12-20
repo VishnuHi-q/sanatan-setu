@@ -1,55 +1,74 @@
 import React from 'react';
 import { Platform } from 'react-native';
 import { Tabs } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Home, Flame, ShieldCheck, CalendarCheck, User } from 'lucide-react-native';
+import { useAppSettings } from '../../context/AppSettingsContext';
 
-export default function TabsLayout() {
+export default function DevoteeTabsLayout() {
+  const { theme, language } = useAppSettings();
+  const insets = useSafeAreaInsets();
+  const isHi = language === 'hi';
+
+  const bottomPad = Platform.OS === 'web' ? 8 : Math.max(insets.bottom, 8);
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        sceneStyle: { backgroundColor: '#0D0502' },
-        tabBarActiveTintColor: '#FBBF24',
-        tabBarInactiveTintColor: 'rgba(255, 255, 255, 0.45)',
+        tabBarActiveTintColor: theme.primary,
+        tabBarInactiveTintColor: theme.textMuted,
         tabBarStyle: {
-          backgroundColor: '#140804',
-          borderTopColor: 'rgba(251, 191, 36, 0.2)',
+          backgroundColor: theme.surface,
+          borderTopColor: theme.border,
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 84 : 64,
-          paddingBottom: Platform.OS === 'ios' ? 24 : 10,
-          paddingTop: 8,
+          height: 58 + bottomPad,
+          paddingTop: 6,
+          paddingBottom: bottomPad,
         },
         tabBarLabelStyle: {
-          fontSize: 12,
-          fontWeight: '600',
+          fontSize: 11,
+          fontWeight: '700',
         },
       }}
     >
       <Tabs.Screen
         name="home"
         options={{
-          title: 'Home',
+          title: isHi ? 'होम' : 'Home',
+          tabBarIcon: ({ color, size }) => <Home size={size - 2} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="pujas"
+        options={{
+          title: isHi ? 'पूजाएँ' : 'Pujas',
+          tabBarIcon: ({ color, size }) => <Flame size={size - 2} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="priests"
+        options={{
+          title: isHi ? 'आचार्य' : 'Priests',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={color} />
+            <ShieldCheck size={size - 2} color={color} />
           ),
         }}
       />
       <Tabs.Screen
         name="bookings"
         options={{
-          title: 'Bookings',
+          title: isHi ? 'बुकिंग' : 'Bookings',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar-outline" size={size} color={color} />
+            <CalendarCheck size={size - 2} color={color} />
           ),
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Profile',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={color} />
-          ),
+          title: isHi ? 'प्रोफ़ाइल' : 'Profile',
+          tabBarIcon: ({ color, size }) => <User size={size - 2} color={color} />,
         }}
       />
     </Tabs>

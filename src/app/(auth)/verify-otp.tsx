@@ -14,7 +14,8 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { supabase } from '../../lib/supabase'; 
+import { supabase } from '../../lib/supabase';
+import { getPostAuthRoute } from '../../lib/authRouting';
 
 const textContent = {
   hi: {
@@ -38,23 +39,22 @@ const textContent = {
 };
 
 export default function VerifyOtpScreen() {
-  const [language, setLanguage] = useState<'hi' | 'en'>('en'); 
+  const [language, setLanguage] = useState<'hi' | 'en'>('en');
   const t = textContent[language];
 
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [activeOTPIndex, setActiveOTPIndex] = useState(0);
   const [timer, setTimer] = useState(30);
   const [isVerifying, setIsVerifying] = useState(false);
-  
+
   const inputRefs = useRef<Array<TextInput | null>>([]);
   const { width, height } = useWindowDimensions();
   const router = useRouter();
-  const { phone } = useLocalSearchParams(); 
+  const { phone } = useLocalSearchParams();
 
   const buttonScaleAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    // FIX 1: Using ReturnType for the interval
     let interval: ReturnType<typeof setInterval>;
     if (timer > 0) {
       interval = setInterval(() => {
@@ -69,10 +69,8 @@ export default function VerifyOtpScreen() {
     newOtp[index] = text;
     setOtp(newOtp);
 
-    if (text !== '') {
-      if (index < 5) {
-        inputRefs.current[index + 1]?.focus();
-      }
+    if (text !== '' && index < 5) {
+      inputRefs.current[index + 1]?.focus();
     }
   };
 
@@ -88,21 +86,22 @@ export default function VerifyOtpScreen() {
     const enteredOtp = otp.join('');
     if (enteredOtp.length === 6) {
       setIsVerifying(true);
-      
+
       const { data, error } = await supabase.auth.verifyOtp({
         phone: `+91${phone}`,
         token: enteredOtp,
         type: 'sms',
       });
 
-      setIsVerifying(false);
-
       if (error) {
-        alert("Invalid OTP. Please try again.");
+        setIsVerifying(false);
+        alert('Invalid OTP. Please try again.');
       } else if (data.session) {
-        // FIX 2: Bypassing strict routing temporarily until we build the tabs screen
-        alert("Login Successful! 🎉");
-       router.replace('/(tabs)/home'); 
+        const nextRoute = await getPostAuthRoute(data.session.user.id);
+        setIsVerifying(false);
+        router.replace(nextRoute as any);
+      } else {
+        setIsVerifying(false);
       }
     }
   };
@@ -116,8 +115,14 @@ export default function VerifyOtpScreen() {
   const handlePressIn = () => {
     Animated.spring(buttonScaleAnim, { toValue: 0.94, useNativeDriver: true }).start();
   };
+
   const handlePressOut = () => {
-    Animated.spring(buttonScaleAnim, { toValue: 1, friction: 4, tension: 40, useNativeDriver: true }).start();
+    Animated.spring(buttonScaleAnim, {
+      toValue: 1,
+      friction: 4,
+      tension: 40,
+      useNativeDriver: true,
+    }).start();
   };
 
   return (
@@ -146,7 +151,6 @@ export default function VerifyOtpScreen() {
         <View style={styles.mainLayout}>
           <View style={styles.cardContainer}>
             <View style={styles.glassCard}>
-              
               <View style={styles.shieldIcon}>
                 <Text style={styles.shieldText}>🔐</Text>
               </View>
@@ -158,8 +162,9 @@ export default function VerifyOtpScreen() {
                 {otp.map((digit, index) => (
                   <TextInput
                     key={index}
-                    // FIX 3: Added curly braces to explicitly return void
-                    ref={(ref) => { inputRefs.current[index] = ref; }}
+                    ref={(ref) => {
+                      inputRefs.current[index] = ref;
+                    }}
                     style={[
                       styles.otpBox,
                       activeOTPIndex === index && styles.otpBoxActive,
@@ -167,16 +172,29 @@ export default function VerifyOtpScreen() {
                     keyboardType="numeric"
                     maxLength={1}
                     value={digit}
-                    onChangeText={(text) => handleChange(text.replace(/[^0-9]/g, ''), index)}
+                    onChangeText={(text) =>
+                      handleChange(text.replace(/[^0-9]/g, ''), index)
+                    }
                     onKeyPress={(e) => handleKeyPress(e, index)}
                     onFocus={() => setActiveOTPIndex(index)}
                   />
                 ))}
               </View>
 
-              <Animated.View style={{ transform: [{ scale: buttonScaleAnim }], elevation: 8, marginBottom: 24, borderRadius: 14, width: '100%' }}>
+              <Animated.View
+                style={{
+                  transform: [{ scale: buttonScaleAnim }],
+                  elevation: 8,
+                  marginBottom: 24,
+                  borderRadius: 14,
+                  width: '100%',
+                }}
+              >
                 <Pressable
-                  style={[styles.actionButton, otp.join('').length === 6 ? styles.btnActive : styles.btnInactive]}
+                  style={[
+                    styles.actionButton,
+                    otp.join('').length === 6 ? styles.btnActive : styles.btnInactive,
+                  ]}
                   onPress={handleVerify}
                   onPressIn={handlePressIn}
                   onPressOut={handlePressOut}
@@ -184,14 +202,19 @@ export default function VerifyOtpScreen() {
                 >
                   <LinearGradient
                     colors={
-                      isVerifying ? ['#059669', '#047857'] : 
-                      otp.join('').length === 6 ? ['#FFC045', '#F59E0B'] : 
-                      ['rgba(255, 192, 69, 0.4)', 'rgba(245, 158, 11, 0.3)']
+                      isVerifying
+                        ? ['#059669', '#047857']
+                        : otp.join('').length === 6
+                        ? ['#FFC045', '#F59E0B']
+                        : ['rgba(255, 192, 69, 0.4)', 'rgba(245, 158, 11, 0.3)']
                     }
                     style={styles.btnGradient}
-                    start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
                   >
-                    <Text style={styles.btnText}>{isVerifying ? t.btnSuccess : t.btnText}</Text>
+                    <Text style={styles.btnText}>
+                      {isVerifying ? t.btnSuccess : t.btnText}
+                    </Text>
                   </LinearGradient>
                 </Pressable>
               </Animated.View>
@@ -199,7 +222,10 @@ export default function VerifyOtpScreen() {
               <View style={styles.resendRow}>
                 {timer > 0 ? (
                   <Text style={styles.resendWaitText}>
-                    {t.resendWait} <Text style={styles.timerText}>00:{timer < 10 ? `0${timer}` : timer}</Text>
+                    {t.resendWait}{' '}
+                    <Text style={styles.timerText}>
+                      00:{timer < 10 ? `0${timer}` : timer}
+                    </Text>
                   </Text>
                 ) : (
                   <TouchableOpacity onPress={handleResend}>
@@ -207,7 +233,6 @@ export default function VerifyOtpScreen() {
                   </TouchableOpacity>
                 )}
               </View>
-
             </View>
           </View>
         </View>
@@ -218,7 +243,10 @@ export default function VerifyOtpScreen() {
 
 function SafeAreaWrapper({ children }: { children: React.ReactNode }) {
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, width: '100%' }}>
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={{ flex: 1, width: '100%' }}
+    >
       {children}
     </KeyboardAvoidingView>
   );
@@ -230,30 +258,91 @@ const styles = StyleSheet.create({
   backButton: { flexDirection: 'row', alignItems: 'center' },
   backArrow: { color: '#FBBF24', fontSize: 24, marginRight: 8, fontWeight: 'bold' },
   backText: { color: '#FFF', fontSize: 16, fontWeight: '600' },
-  mainLayout: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
+  mainLayout: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
   cardContainer: { width: '100%', maxWidth: 440 },
-  glassCard: { 
-    width: '100%', backgroundColor: 'rgba(30, 15, 10, 0.45)', borderRadius: 24, padding: 24, 
-    borderWidth: 1, borderColor: 'rgba(255, 255, 255, 0.1)', shadowColor: '#000', 
-    shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.8, shadowRadius: 30, alignItems: 'center',
+  glassCard: {
+    width: '100%',
+    backgroundColor: 'rgba(30, 15, 10, 0.45)',
+    borderRadius: 24,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.8,
+    shadowRadius: 30,
+    alignItems: 'center',
   },
-  shieldIcon: { width: 56, height: 56, borderRadius: 28, backgroundColor: 'rgba(20, 10, 5, 0.6)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(251, 191, 36, 0.5)', marginBottom: 20 },
+  shieldIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: 'rgba(20, 10, 5, 0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.5)',
+    marginBottom: 20,
+  },
   shieldText: { fontSize: 24 },
-  cardMainHeading: { fontSize: 32, fontWeight: 'bold', color: '#FFFFFF', marginBottom: 12 },
-  cardSubText: { fontSize: 15, color: 'rgba(255, 255, 255, 0.8)', marginBottom: 32, lineHeight: 22, textAlign: 'center' },
-  otpContainer: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginBottom: 32, width: '100%' },
-  otpBox: { 
-    width: 46, height: 56, backgroundColor: 'rgba(15, 5, 0, 0.5)', borderRadius: 12, borderWidth: 1.5, borderColor: 'rgba(255, 255, 255, 0.2)', 
-    fontSize: 22, fontWeight: 'bold', color: '#FFF', textAlign: 'center',
+  cardMainHeading: {
+    fontSize: 32,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    marginBottom: 12,
   },
-  otpBoxActive: { borderColor: '#FBBF24', backgroundColor: 'rgba(251, 191, 36, 0.05)' },
+  cardSubText: {
+    fontSize: 15,
+    color: 'rgba(255, 255, 255, 0.8)',
+    marginBottom: 32,
+    lineHeight: 22,
+    textAlign: 'center',
+  },
+  otpContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 8,
+    marginBottom: 32,
+    width: '100%',
+  },
+  otpBox: {
+    width: 46,
+    height: 56,
+    backgroundColor: 'rgba(15, 5, 0, 0.5)',
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    fontSize: 22,
+    fontWeight: 'bold',
+    color: '#FFF',
+    textAlign: 'center',
+  },
+  otpBoxActive: {
+    borderColor: '#FBBF24',
+    backgroundColor: 'rgba(251, 191, 36, 0.05)',
+  },
   actionButton: { height: 56, borderRadius: 14, overflow: 'hidden', width: '100%' },
   btnActive: { opacity: 1 },
   btnInactive: { opacity: 0.6 },
   btnGradient: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  btnText: { fontSize: 16, fontWeight: '800', color: '#1A0B02' }, 
-  resendRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 8 },
+  btnText: { fontSize: 16, fontWeight: '800', color: '#1A0B02' },
+  resendRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 8,
+  },
   resendWaitText: { color: 'rgba(255, 255, 255, 0.6)', fontSize: 14 },
   timerText: { color: '#FBBF24', fontWeight: 'bold' },
-  resendActiveText: { color: '#FBBF24', fontSize: 14, fontWeight: 'bold', textDecorationLine: 'underline' },
+  resendActiveText: {
+    color: '#FBBF24',
+    fontSize: 14,
+    fontWeight: 'bold',
+    textDecorationLine: 'underline',
+  },
 });

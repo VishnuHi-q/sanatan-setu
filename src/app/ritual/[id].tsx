@@ -1,0 +1,1369 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+  TextInput,
+  ActivityIndicator,
+  Modal,
+  Pressable,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  ArrowLeft,
+  Clock,
+  ShieldCheck,
+  CheckCircle2,
+  Sparkles,
+  Calendar as CalendarIcon,
+  MapPin,
+  Heart,
+  Info,
+  ChevronRight,
+  Sun,
+  Moon,
+  AlertCircle,
+  Navigation,
+  X,
+} from 'lucide-react-native';
+import { useAppSettings } from '../../context/AppSettingsContext';
+import { supabase } from '../../lib/supabase';
+
+interface RitualData {
+  id: string;
+  slug: string;
+  title_en: string;
+  title_hi: string;
+  category: string;
+  short_desc_en: string;
+  short_desc_hi: string;
+  duration_mins: number;
+  price_without_samagri: number;
+  price_with_samagri: number;
+  samagri_list: string[];
+  image_url: string | null;
+}
+
+interface DateOption {
+  offset: number;
+  iso: string;
+  weekday: string;
+  dayNum: string;
+  month: string;
+  tag?: string;
+}
+
+const MUHURAT_SLOTS = [
+  {
+    time: '06:14 AM - 08:30 AM',
+    labelEn: 'Abhijit Muhurat (Auspicious)',
+    labelHi: 'अभिजीत मुहूर्त (अति शुभ)',
+  },
+  {
+    time: '09:15 AM - 11:45 AM',
+    labelEn: 'Shubh Choghadiya',
+    labelHi: 'शुभ चौघड़िया',
+  },
+  {
+    time: '02:30 PM - 05:00 PM',
+    labelEn: 'Amrit Muhurat',
+    labelHi: 'अमृत मुहूर्त',
+  },
+];
+
+function buildNext14Days(isHi: boolean): DateOption[] {
+  const list: DateOption[] = [];
+  const locale = isHi ? 'hi-IN' : 'en-IN';
+
+  for (let offset = 1; offset <= 14; offset++) {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+
+    list.push({
+      offset,
+      iso: `${yyyy}-${mm}-${dd}`,
+      weekday: d.toLocaleDateString(locale, { weekday: 'short' }),
+      dayNum: String(d.getDate()),
+      month: d.toLocaleDateString(locale, { month: 'short' }),
+      tag: offset === 1 ? (isHi ? 'कल' : 'Tomorrow') : undefined,
+    });
+  }
+  return list;
+}
+
+export default function RitualDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
+  const { theme, language, themeMode, toggleTheme } = useAppSettings();
+  const isHi = language === 'hi';
+
+  const dateOptions = useMemo(() => buildNext14Days(isHi), [isHi]);
+
+  const [ritual, setRitual] = useState<RitualData | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  // Booking Flow State
+  const [withSamagri, setWithSamagri] = useState(true);
+  const [selectedSlot, setSelectedSlot] = useState(0);
+  const [selectedDateIso, setSelectedDateIso] = useState<string>(
+    () => buildNext14Days(false)[0].iso
+  );
+
+  // Location, Address & GPS Coordinates State
+  const [city, setCity] = useState('');
+  const [address, setAddress] = useState('');
+  const [landmark, setLandmark] = useState('');
+  const [devoteeLat, setDevoteeLat] = useState<number | null>(null);
+  const [devoteeLng, setDevoteeLng] = useState<number | null>(null);
+  const [pinningGps, setPinningGps] = useState(false);
+  const [gpsNotice, setGpsNotice] = useState<string | null>(null);
+
+  // Sankalp Details State
+  const [yajmanName, setYajmanName] = useState('');
+  const [gotra, setGotra] = useState('');
+  const [specialIntent, setSpecialIntent] = useState('');
+
+  // Submission State
+  const [bookingInProcess, setBookingInProcess] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [confirmedPin, setConfirmedPin] = useState<string | null>(null);
+
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const ritualKey = Array.isArray(id) ? id[0] : id;
+
+        const { data: bySlug } = await supabase
+          .from('rituals')
+          .select('*')
+          .eq('slug', ritualKey)
+          .maybeSingle();
+
+        if (bySlug) {
+          setRitual(bySlug);
+        } else if (ritualKey) {
+          const { data: byId } = await supabase
+            .from('rituals')
+            .select('*')
+            .eq('id', ritualKey)
+            .maybeSingle();
+          if (byId) setRitual(byId);
+        }
+
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+
+        if (user) {
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('full_name, city')
+            .eq('id', user.id)
+            .maybeSingle();
+
+          if (profile?.city) setCity(profile.city);
+          if (profile?.full_name) setYajmanName(profile.full_name);
+        }
+      } catch (err) {
+        console.error('Error loading ritual details:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadData();
+  }, [id]);
+
+  const handlePinGpsLocation = () => {
+    setGpsNotice(null);
+    const geo = (globalThis as any).navigator?.geolocation;
+    if (!geo) {
+      setGpsNotice(
+        isHi
+          ? 'इस डिवाइस पर GPS उपलब्ध नहीं है। आप नीचे पूरा पता दर्ज कर सकते हैं।'
+          : 'GPS is unavailable on this browser/device. Your typed address will still be used.'
+      );
+      return;
+    }
+
+    setPinningGps(true);
+    geo.getCurrentPosition(
+      async (pos: any) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setDevoteeLat(lat);
+        setDevoteeLng(lng);
+
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16`
+          );
+          const data = await res.json();
+          const addr = data?.address || {};
+          const place =
+            addr.city ||
+            addr.town ||
+            addr.village ||
+            addr.suburb ||
+            addr.state_district ||
+            '';
+          const state = addr.state || '';
+          const cityLabel = place ? (state ? `${place}, ${state}` : place) : '';
+
+          if (cityLabel && !city.trim()) {
+            setCity(cityLabel);
+          }
+
+          const roadParts = [
+            addr.house_number,
+            addr.road,
+            addr.neighbourhood || addr.suburb,
+          ].filter(Boolean);
+          if (roadParts.length > 0 && !address.trim()) {
+            setAddress(roadParts.join(', '));
+          }
+        } catch {
+          // Coordinates are already saved even if reverse lookup fails
+        } finally {
+          setPinningGps(false);
+        }
+      },
+      () => {
+        setPinningGps(false);
+        setGpsNotice(
+          isHi
+            ? 'लोकेशन अनुमति अस्वीकृत। कृपया ब्राउज़र/फ़ोन से GPS अनुमति दें या पता स्वयं लिखें।'
+            : 'Location permission denied. Allow GPS access or simply type your address below.'
+        );
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const price = withSamagri
+    ? ritual?.price_with_samagri || 5100
+    : ritual?.price_without_samagri || 3800;
+
+  const advancePayment = Math.round(price * 0.2);
+  const balancePayment = price - advancePayment;
+
+  const handleConfirmBooking = async () => {
+    setFormError(null);
+
+    if (!ritual) return;
+
+    if (!city.trim() || !address.trim()) {
+      setFormError(
+        isHi
+          ? 'कृपया अपना शहर और पूजा का पूरा पता दर्ज करें।'
+          : 'Please enter your city and complete puja address.'
+      );
+      return;
+    }
+
+    if (!yajmanName.trim()) {
+      setFormError(
+        isHi
+          ? 'कृपया संकल्प के लिए यजमान (मुख्य व्यक्ति) का नाम दर्ज करें।'
+          : 'Please enter the Yajman (devotee) full name for Sankalp.'
+      );
+      return;
+    }
+
+    setBookingInProcess(true);
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (!user) {
+        setFormError(
+          isHi
+            ? 'बुकिंग के लिए कृपया पहले लॉगिन करें।'
+            : 'Please log in first to confirm your booking.'
+        );
+        return;
+      }
+
+      const startPin = String(Math.floor(1000 + Math.random() * 9000));
+      const notesParts = [
+        `Yajman: ${yajmanName.trim()}`,
+        `Gotra: ${gotra.trim() || 'Not specified'}`,
+      ];
+      if (specialIntent.trim()) {
+        notesParts.push(`Note: ${specialIntent.trim()}`);
+      }
+
+      const { error } = await supabase.from('bookings').insert({
+        devotee_id: user.id,
+        ritual_id: ritual.id,
+        with_samagri: withSamagri,
+        booking_date: selectedDateIso,
+        time_slot: MUHURAT_SLOTS[selectedSlot].time,
+        city: city.trim(),
+        address: address.trim(),
+        landmark: landmark.trim() || null,
+        devotee_lat: devoteeLat,
+        devotee_lng: devoteeLng,
+        is_tracking_active: false,
+        start_pin: startPin,
+        total_amount: price,
+        advance_amount: advancePayment,
+        balance_amount: balancePayment,
+        special_notes: notesParts.join(' | '),
+      });
+
+      if (error) throw error;
+
+      setConfirmedPin(startPin);
+    } catch (err: any) {
+      setFormError(err?.message || 'Could not save booking. Please try again.');
+    } finally {
+      setBookingInProcess(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <View style={[styles.center, { backgroundColor: theme.bg }]}>
+        <ActivityIndicator size="large" color={theme.primary} />
+      </View>
+    );
+  }
+
+  if (!ritual) {
+    return (
+      <View style={[styles.center, { backgroundColor: theme.bg }]}>
+        <Text style={{ color: theme.text, fontSize: 16, fontWeight: '700' }}>
+          {isHi ? 'पूजा विवरण नहीं मिला' : 'Ritual not found'}
+        </Text>
+        <TouchableOpacity onPress={() => router.back()} style={styles.backButtonText}>
+          <Text style={{ color: theme.primary, fontWeight: '700' }}>
+            {isHi ? 'वापस जाएँ' : 'Go Back'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  const durationHrs = (ritual.duration_mins / 60).toFixed(1).replace('.0', '');
+  const samagriAddon = ritual.price_with_samagri - ritual.price_without_samagri;
+
+  return (
+    <LinearGradient colors={theme.bgGradient} style={styles.container}>
+      <StatusBar style={theme.statusBarStyle} />
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        {/* Top Navigation Header */}
+        <View
+          style={[
+            styles.headerOuter,
+            { borderBottomColor: theme.border, backgroundColor: theme.bg },
+          ]}
+        >
+          <View style={styles.headerInner}>
+            <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+              <ArrowLeft size={20} color={theme.text} />
+            </TouchableOpacity>
+            <Text numberOfLines={1} style={[styles.headerTitle, { color: theme.text }]}>
+              {isHi ? ritual.title_hi : ritual.title_en}
+            </Text>
+            <TouchableOpacity onPress={toggleTheme} style={styles.themeToggle}>
+              {themeMode === 'light' ? (
+                <Moon size={18} color={theme.primary} />
+              ) : (
+                <Sun size={18} color={theme.primary} />
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Ritual Hero Image Card */}
+          <View style={[styles.heroCard, { borderColor: theme.border }]}>
+            {ritual.image_url ? (
+              <Image
+                source={{ uri: ritual.image_url }}
+                style={styles.heroImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <View style={[styles.imagePlaceholder, { backgroundColor: theme.primary }]}>
+                <Sparkles size={40} color="#FFF8E7" />
+              </View>
+            )}
+            <View style={styles.heroOverlay}>
+              <View style={styles.badgeRow}>
+                <View style={styles.panchangBadge}>
+                  <Sparkles size={11} color="#FFF" />
+                  <Text style={styles.badgeText}>
+                    {isHi ? 'पंचांग सत्यापित' : 'Panchang Verified'}
+                  </Text>
+                </View>
+                <View style={[styles.panchangBadge, { backgroundColor: '#15803D' }]}>
+                  <ShieldCheck size={11} color="#FFF" />
+                  <Text style={styles.badgeText}>
+                    {isHi ? '5-चरणीय जांच' : 'Vetted Acharya'}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          </View>
+
+          {/* Titles & Description */}
+          <View style={styles.titleSection}>
+            <Text style={[styles.title, { color: theme.text }]}>
+              {isHi ? ritual.title_hi : ritual.title_en}
+            </Text>
+            <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
+              {isHi ? ritual.title_en : ritual.title_hi} •{' '}
+              {isHi ? 'वैदिक अनुष्ठान' : 'Vedic Ritual'}
+            </Text>
+
+            <View style={styles.metaRow}>
+              <View
+                style={[
+                  styles.metaPill,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}
+              >
+                <Clock size={14} color={theme.primary} />
+                <Text style={[styles.metaText, { color: theme.text }]}>
+                  {durationHrs} {isHi ? 'घंटे अवधि' : 'hrs Duration'}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.metaPill,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}
+              >
+                <Heart size={14} color={theme.primary} />
+                <Text style={[styles.metaText, { color: theme.text }]}>
+                  {isHi ? 'सनातनी विधि' : 'Vedic Parampara'}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={[styles.desc, { color: theme.textSecondary }]}>
+              {isHi ? ritual.short_desc_hi : ritual.short_desc_en}
+            </Text>
+          </View>
+
+          {/* Samagri Toggle Card */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: theme.text }]}>
+              {isHi ? 'सामग्री व्यवस्था' : 'Samagri Preference'}
+            </Text>
+            <Text style={[styles.cardSub, { color: theme.textMuted }]}>
+              {isHi
+                ? 'चुनें कि पूजा सामग्री कौन लाएगा:'
+                : 'Select who brings the sacred materials:'}
+            </Text>
+
+            <View style={styles.toggleContainer}>
+              <TouchableOpacity
+                onPress={() => setWithSamagri(true)}
+                style={[
+                  styles.toggleOption,
+                  withSamagri
+                    ? { backgroundColor: theme.primary, borderColor: theme.primary }
+                    : { borderColor: theme.border, backgroundColor: theme.surfaceSubtle },
+                ]}
+              >
+                <CheckCircle2
+                  size={16}
+                  color={withSamagri ? theme.onPrimary : theme.textMuted}
+                />
+                <View style={styles.toggleTexts}>
+                  <Text
+                    style={[
+                      styles.toggleLabel,
+                      { color: withSamagri ? theme.onPrimary : theme.text },
+                    ]}
+                  >
+                    {isHi ? 'सामग्री सहित' : 'With Samagri'}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.togglePrice,
+                      { color: withSamagri ? theme.onPrimary : theme.primary },
+                    ]}
+                  >
+                    ₹{ritual.price_with_samagri.toLocaleString('en-IN')}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setWithSamagri(false)}
+                style={[
+                  styles.toggleOption,
+                  !withSamagri
+                    ? { backgroundColor: theme.primary, borderColor: theme.primary }
+                    : { borderColor: theme.border, backgroundColor: theme.surfaceSubtle },
+                ]}
+              >
+                <CheckCircle2
+                  size={16}
+                  color={!withSamagri ? theme.onPrimary : theme.textMuted}
+                />
+                <View style={styles.toggleTexts}>
+                  <Text
+                    style={[
+                      styles.toggleLabel,
+                      { color: !withSamagri ? theme.onPrimary : theme.text },
+                    ]}
+                  >
+                    {isHi ? 'केवल पूजा (बिना सामग्री)' : 'Puja Only (No Samagri)'}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.togglePrice,
+                      { color: !withSamagri ? theme.onPrimary : theme.primary },
+                    ]}
+                  >
+                    ₹{ritual.price_without_samagri.toLocaleString('en-IN')}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+
+            {withSamagri && ritual.samagri_list && ritual.samagri_list.length > 0 && (
+              <View
+                style={[
+                  styles.samagriListWrap,
+                  { backgroundColor: theme.surfaceSubtle },
+                ]}
+              >
+                <Text style={[styles.samagriListTitle, { color: theme.text }]}>
+                  {isHi ? 'शामिल मुख्य सामग्री:' : 'Included Materials:'} (
+                  {ritual.samagri_list.length} {isHi ? 'वस्तुएं' : 'items'})
+                </Text>
+                <View style={styles.samagriGrid}>
+                  {ritual.samagri_list.map((item, idx) => (
+                    <Text
+                      key={idx}
+                      style={[styles.samagriItem, { color: theme.textSecondary }]}
+                    >
+                      • {item}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+            )}
+          </View>
+
+          {/* 14-Day Scrollable Date & Muhurat Slot Picker */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: theme.text }]}>
+              {isHi ? 'शुभ तिथि एवं मुहूर्त (आगामी 14 दिन)' : 'Date & Auspicious Muhurat'}
+            </Text>
+            <Text style={[styles.cardSub, { color: theme.textMuted }]}>
+              {isHi
+                ? 'अगले 14 दिनों में से अपनी शुभ तिथि चुनें:'
+                : 'Scroll to pick any date over the next 14 days:'}
+            </Text>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.dateStrip}
+            >
+              {dateOptions.map((d) => {
+                const active = selectedDateIso === d.iso;
+                return (
+                  <TouchableOpacity
+                    key={d.iso}
+                    onPress={() => setSelectedDateIso(d.iso)}
+                    style={[
+                      styles.dateChip,
+                      active
+                        ? { backgroundColor: theme.primary, borderColor: theme.primary }
+                        : {
+                            backgroundColor: theme.surfaceSubtle,
+                            borderColor: theme.border,
+                          },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.dateChipWeekday,
+                        { color: active ? theme.onPrimary : theme.textMuted },
+                      ]}
+                    >
+                      {d.tag || d.weekday}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.dateChipNum,
+                        { color: active ? theme.onPrimary : theme.text },
+                      ]}
+                    >
+                      {d.dayNum}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.dateChipMonth,
+                        { color: active ? theme.onPrimary : theme.textSecondary },
+                      ]}
+                    >
+                      {d.month}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {MUHURAT_SLOTS.map((slot, idx) => {
+              const active = selectedSlot === idx;
+              return (
+                <TouchableOpacity
+                  key={idx}
+                  onPress={() => setSelectedSlot(idx)}
+                  style={[
+                    styles.slotCard,
+                    { borderColor: active ? theme.primary : theme.border },
+                    active && { backgroundColor: theme.primaryContainer },
+                  ]}
+                >
+                  <CalendarIcon size={16} color={theme.primary} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.slotTime, { color: theme.text }]}>
+                      {slot.time}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.slotLabel,
+                        {
+                          color: active
+                            ? theme.onPrimaryContainer
+                            : theme.textMuted,
+                        },
+                      ]}
+                    >
+                      {isHi ? slot.labelHi : slot.labelEn}
+                    </Text>
+                  </View>
+                  <CheckCircle2
+                    size={16}
+                    color={active ? theme.primary : 'transparent'}
+                  />
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* Puja Location, Address & 1-Tap GPS Pin Card */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <View style={styles.cardHeaderRow}>
+              <MapPin size={17} color={theme.primary} />
+              <Text style={[styles.cardTitle, { color: theme.text, marginBottom: 0 }]}>
+                {isHi ? 'पूजा का स्थान एवं पता' : 'Puja Address & GPS Pin'}
+              </Text>
+            </View>
+            <Text style={[styles.cardSub, { color: theme.textMuted, marginTop: 4 }]}>
+              {isHi
+                ? 'GPS पिन करने से आचार्य जी Google Maps से सीधे आपके घर पहुँच सकेंगे:'
+                : 'Pinning GPS lets your verified Acharya navigate directly via Maps:'}
+            </Text>
+
+            {/* 1-Tap GPS Pin Button / Confirmed Banner */}
+            {devoteeLat !== null && devoteeLng !== null ? (
+              <View
+                style={[
+                  styles.gpsPinnedBox,
+                  {
+                    backgroundColor: 'rgba(22, 163, 74, 0.12)',
+                    borderColor: theme.success,
+                  },
+                ]}
+              >
+                <CheckCircle2 size={17} color={theme.success} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.gpsPinnedTitle, { color: theme.success }]}>
+                    {isHi ? 'सटीक GPS लोकेशन पिन हो गई' : 'Exact GPS Location Pinned'}
+                  </Text>
+                  <Text style={[styles.gpsPinnedCoords, { color: theme.textSecondary }]}>
+                    {devoteeLat.toFixed(5)}, {devoteeLng.toFixed(5)}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => {
+                    setDevoteeLat(null);
+                    setDevoteeLng(null);
+                  }}
+                  style={styles.clearGpsBtn}
+                >
+                  <X size={15} color={theme.textMuted} />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity
+                onPress={handlePinGpsLocation}
+                disabled={pinningGps}
+                style={[
+                  styles.gpsBtn,
+                  {
+                    backgroundColor: theme.primaryContainer,
+                    borderColor: theme.primary,
+                  },
+                ]}
+              >
+                {pinningGps ? (
+                  <ActivityIndicator size="small" color={theme.primary} />
+                ) : (
+                  <Navigation size={16} color={theme.primary} />
+                )}
+                <Text style={[styles.gpsBtnText, { color: theme.onPrimaryContainer }]}>
+                  {pinningGps
+                    ? isHi
+                      ? 'GPS लोकेशन ली जा रही है...'
+                      : 'Capturing GPS Coordinates...'
+                    : isHi
+                    ? '1-टैप वर्तमान GPS लोकेशन पिन करें'
+                    : '1-Tap Pin Current GPS Location'}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {gpsNotice && (
+              <Text style={[styles.gpsNoticeText, { color: theme.textMuted }]}>
+                {gpsNotice}
+              </Text>
+            )}
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                {isHi ? 'शहर / कस्बा / पिन कोड *' : 'City / Town / PIN *'}
+              </Text>
+              <TextInput
+                value={city}
+                onChangeText={setCity}
+                placeholder={isHi ? 'जैसे: कोलकाता या वाराणसी' : 'e.g. Kolkata or Varanasi'}
+                placeholderTextColor={theme.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    borderColor: theme.border,
+                    color: theme.text,
+                    backgroundColor: theme.surfaceSubtle,
+                  },
+                ]}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                {isHi
+                  ? 'पूरा पता (मकान नं., गली, मोहल्ला) *'
+                  : 'Complete Address (House/Flat, Street, Area) *'}
+              </Text>
+              <TextInput
+                value={address}
+                onChangeText={setAddress}
+                placeholder={
+                  isHi
+                    ? 'जैसे: फ्लैट 4B, सेक्टर 5, सॉल्ट लेक'
+                    : 'e.g. Flat 4B, Sector V, Salt Lake'
+                }
+                placeholderTextColor={theme.textMuted}
+                multiline
+                style={[
+                  styles.input,
+                  styles.multilineInput,
+                  {
+                    borderColor: theme.border,
+                    color: theme.text,
+                    backgroundColor: theme.surfaceSubtle,
+                  },
+                ]}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                {isHi ? 'आसपास का लैंडमार्क (वैकल्पिक)' : 'Nearby Landmark (Optional)'}
+              </Text>
+              <TextInput
+                value={landmark}
+                onChangeText={setLandmark}
+                placeholder={isHi ? 'जैसे: शिव मंदिर के पास' : 'e.g. Near Shiv Mandir'}
+                placeholderTextColor={theme.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    borderColor: theme.border,
+                    color: theme.text,
+                    backgroundColor: theme.surfaceSubtle,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+
+          {/* Yajman & Gotra Sankalp Form */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: theme.text }]}>
+              {isHi ? 'संकल्प विवरण (यजमान)' : 'Sankalp Details (Yajman)'}
+            </Text>
+            <Text style={[styles.cardSub, { color: theme.textMuted }]}>
+              {isHi
+                ? 'पूजा के समय संकल्प में बोले जाने वाले विवरण:'
+                : 'Details used by Pandit ji during Vedic Sankalp:'}
+            </Text>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                {isHi ? 'यजमान का नाम (मुख्य व्यक्ति) *' : 'Yajman Full Name *'}
+              </Text>
+              <TextInput
+                value={yajmanName}
+                onChangeText={setYajmanName}
+                placeholder={isHi ? 'जैसे: राजेश कुमार' : 'e.g. Rajesh Kumar'}
+                placeholderTextColor={theme.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    borderColor: theme.border,
+                    color: theme.text,
+                    backgroundColor: theme.surfaceSubtle,
+                  },
+                ]}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                {isHi ? 'गोत्र (यदि ज्ञात हो)' : 'Gotra (Optional)'}
+              </Text>
+              <TextInput
+                value={gotra}
+                onChangeText={setGotra}
+                placeholder={
+                  isHi
+                    ? 'जैसे: भारद्वाज, कश्यप, वत्स'
+                    : 'e.g. Bharadwaj, Kashyap, Vatsa'
+                }
+                placeholderTextColor={theme.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    borderColor: theme.border,
+                    color: theme.text,
+                    backgroundColor: theme.surfaceSubtle,
+                  },
+                ]}
+              />
+            </View>
+
+            <View style={styles.inputGroup}>
+              <Text style={[styles.inputLabel, { color: theme.textSecondary }]}>
+                {isHi
+                  ? 'विशेष मनोकामना / निर्देश (वैकल्पिक)'
+                  : 'Special Intent / Note (Optional)'}
+              </Text>
+              <TextInput
+                value={specialIntent}
+                onChangeText={setSpecialIntent}
+                placeholder={
+                  isHi ? 'जैसे: नए घर में सुख-शांति' : 'e.g. Family peace & prosperity'
+                }
+                placeholderTextColor={theme.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    borderColor: theme.border,
+                    color: theme.text,
+                    backgroundColor: theme.surfaceSubtle,
+                  },
+                ]}
+              />
+            </View>
+          </View>
+
+          {/* 20/80 Price Breakdown Card */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: theme.text }]}>
+              {isHi ? 'दक्षिणा विवरण (20/80 भुगतान)' : 'Dakshina Breakdown (20/80 Plan)'}
+            </Text>
+
+            <View style={styles.priceRow}>
+              <Text style={[styles.priceLabel, { color: theme.textSecondary }]}>
+                {isHi ? 'पूजा दक्षिणा' : 'Puja Dakshina'}
+              </Text>
+              <Text style={[styles.priceVal, { color: theme.text }]}>
+                ₹{ritual.price_without_samagri.toLocaleString('en-IN')}
+              </Text>
+            </View>
+
+            <View style={styles.priceRow}>
+              <Text style={[styles.priceLabel, { color: theme.textSecondary }]}>
+                {isHi ? 'सामग्री व्यवस्था' : 'Samagri Kit'}
+              </Text>
+              <Text
+                style={[
+                  styles.priceVal,
+                  { color: withSamagri ? theme.primary : theme.textMuted },
+                ]}
+              >
+                {withSamagri
+                  ? `+₹${samagriAddon.toLocaleString('en-IN')}`
+                  : isHi
+                  ? 'शामिल नहीं'
+                  : 'Excluded'}
+              </Text>
+            </View>
+
+            <View style={[styles.totalRow, { borderTopColor: theme.border }]}>
+              <Text style={[styles.totalLabel, { color: theme.text }]}>
+                {isHi ? 'कुल दक्षिणा' : 'Total Dakshina'}
+              </Text>
+              <Text style={[styles.totalVal, { color: theme.primary }]}>
+                ₹{price.toLocaleString('en-IN')}
+              </Text>
+            </View>
+
+            <View
+              style={[
+                styles.splitBox,
+                {
+                  backgroundColor: theme.primaryContainer,
+                  borderColor: theme.primary,
+                },
+              ]}
+            >
+              <View style={styles.splitHeader}>
+                <CheckCircle2 size={15} color={theme.primary} />
+                <Text
+                  style={[styles.splitBoxTitle, { color: theme.onPrimaryContainer }]}
+                >
+                  {isHi
+                    ? '20% एडवांस (अभी भुगतान करें)'
+                    : '20% Advance Online (Pay Now)'}
+                </Text>
+                <Text style={[styles.splitBoxPrice, { color: theme.primary }]}>
+                  ₹{advancePayment.toLocaleString('en-IN')}
+                </Text>
+              </View>
+              <Text style={[styles.splitBoxDesc, { color: theme.onPrimaryContainer }]}>
+                {isHi
+                  ? 'आचार्य की पुष्टि एवं सामग्री पैकेट भेजने के लिए सुरक्षित एडवांस।'
+                  : 'Secures your Acharya booking & dispatches samagri.'}
+              </Text>
+            </View>
+
+            <View
+              style={[
+                styles.splitBox,
+                { backgroundColor: theme.surfaceSubtle, borderColor: theme.border },
+              ]}
+            >
+              <View style={styles.splitHeader}>
+                <Info size={15} color={theme.textSecondary} />
+                <Text style={[styles.splitBoxTitle, { color: theme.text }]}>
+                  {isHi
+                    ? '80% पूजा के बाद (पंडित जी को दें)'
+                    : '80% Balance After Puja (Pay Acharya)'}
+                </Text>
+                <Text style={[styles.splitBoxPrice, { color: theme.text }]}>
+                  ₹{balancePayment.toLocaleString('en-IN')}
+                </Text>
+              </View>
+              <Text style={[styles.splitBoxDesc, { color: theme.textMuted }]}>
+                {isHi
+                  ? 'पूजा संपन्न होने के बाद नकद या UPI द्वारा सीधे आचार्य जी को दें।'
+                  : 'Pay directly to Pandit ji via Cash or UPI once puja is complete.'}
+              </Text>
+            </View>
+          </View>
+
+          {formError && (
+            <View
+              style={[
+                styles.errorBox,
+                { borderColor: theme.error, backgroundColor: theme.surface },
+              ]}
+            >
+              <AlertCircle size={16} color={theme.error} />
+              <Text style={[styles.errorText, { color: theme.error }]}>
+                {formError}
+              </Text>
+            </View>
+          )}
+
+          {/* Confirm Button */}
+          <TouchableOpacity
+            onPress={handleConfirmBooking}
+            disabled={bookingInProcess}
+            style={[styles.bookBtn, { backgroundColor: theme.primary }]}
+          >
+            {bookingInProcess ? (
+              <ActivityIndicator color={theme.onPrimary} />
+            ) : (
+              <>
+                <Text style={[styles.bookBtnText, { color: theme.onPrimary }]}>
+                  {isHi
+                    ? `बुकिंग करें • ₹${advancePayment.toLocaleString('en-IN')} एडवांस`
+                    : `Book Now • ₹${advancePayment.toLocaleString('en-IN')} Advance`}
+                </Text>
+                <ChevronRight size={18} color={theme.onPrimary} />
+              </>
+            )}
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+
+      {/* Booking Confirmed Modal */}
+      <Modal
+        visible={!!confirmedPin}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setConfirmedPin(null)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => {}}>
+          <View
+            style={[
+              styles.modalCard,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <View
+              style={[
+                styles.successIconWrap,
+                { backgroundColor: theme.primaryContainer },
+              ]}
+            >
+              <CheckCircle2 size={32} color={theme.success} />
+            </View>
+            <Text style={[styles.modalTitle, { color: theme.text }]}>
+              {isHi ? 'बुकिंग सफलतापूर्वक दर्ज!' : 'Booking Requested!'}
+            </Text>
+            <Text style={[styles.modalDesc, { color: theme.textSecondary }]}>
+              {isHi
+                ? 'आपके क्षेत्र के सत्यापित आचार्यों को सूचना भेज दी गई है। पूजा शुरू करने के लिए यह 4 अंकों का पिन सुरक्षित रखें:'
+                : 'Verified Acharyas in your area have been notified. Keep this 4-digit Start PIN ready when Pandit ji arrives:'}
+            </Text>
+            <View
+              style={[
+                styles.pinBox,
+                {
+                  backgroundColor: theme.primaryContainer,
+                  borderColor: theme.primary,
+                },
+              ]}
+            >
+              <Text style={[styles.pinLabel, { color: theme.onPrimaryContainer }]}>
+                {isHi ? 'आगमन पिन (Start PIN)' : 'ARRIVAL START PIN'}
+              </Text>
+              <Text style={[styles.pinDigits, { color: theme.primary }]}>
+                {confirmedPin}
+              </Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => {
+                setConfirmedPin(null);
+                router.replace('/(tabs)/bookings');
+              }}
+              style={[styles.modalBtn, { backgroundColor: theme.primary }]}
+            >
+              <Text style={[styles.modalBtnText, { color: theme.onPrimary }]}>
+                {isHi ? 'मेरी बुकिंग देखें' : 'View My Bookings'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </Pressable>
+      </Modal>
+    </LinearGradient>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  safeArea: { flex: 1 },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  backButtonText: { marginTop: 12 },
+  headerOuter: { width: '100%', borderBottomWidth: 1 },
+  headerInner: {
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  backBtn: { padding: 4 },
+  headerTitle: { fontSize: 16.5, fontWeight: '800', flex: 1, marginLeft: 12 },
+  themeToggle: { padding: 6 },
+  scrollContent: {
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 40,
+  },
+  heroCard: {
+    height: 195,
+    borderRadius: 18,
+    borderWidth: 1,
+    overflow: 'hidden',
+    position: 'relative',
+    marginBottom: 16,
+  },
+  heroImage: { width: '100%', height: '100%' },
+  imagePlaceholder: {
+    width: '100%',
+    height: '100%',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  heroOverlay: { position: 'absolute', top: 12, left: 12, right: 12 },
+  badgeRow: { flexDirection: 'row', gap: 6 },
+  panchangBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#D97706',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  badgeText: { color: '#FFF', fontSize: 10.5, fontWeight: '800' },
+  titleSection: { marginBottom: 18 },
+  title: { fontSize: 24, fontWeight: '800', marginBottom: 4 },
+  subtitle: { fontSize: 13.5, fontWeight: '600', marginBottom: 12 },
+  metaRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
+  metaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  metaText: { fontSize: 12.5, fontWeight: '700' },
+  desc: { fontSize: 14, lineHeight: 20 },
+  card: {
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 16,
+    marginBottom: 16,
+  },
+  cardHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  cardTitle: { fontSize: 16, fontWeight: '800', marginBottom: 4 },
+  cardSub: { fontSize: 12.5, marginBottom: 12 },
+  toggleContainer: { gap: 10, marginBottom: 12 },
+  toggleOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    padding: 12,
+    borderRadius: 12,
+  },
+  toggleTexts: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  toggleLabel: { fontSize: 13.5, fontWeight: '700' },
+  togglePrice: { fontSize: 14.5, fontWeight: '800' },
+  samagriListWrap: { padding: 12, borderRadius: 12, marginTop: 4 },
+  samagriListTitle: { fontSize: 13, fontWeight: '800', marginBottom: 8 },
+  samagriGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  samagriItem: { fontSize: 12, width: '48%', marginBottom: 2 },
+  dateStrip: { gap: 8, paddingBottom: 14 },
+  dateChip: {
+    width: 72,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: 14,
+    borderWidth: 1,
+    alignItems: 'center',
+  },
+  dateChipWeekday: { fontSize: 10.5, fontWeight: '700', marginBottom: 3 },
+  dateChipNum: { fontSize: 18, fontWeight: '900' },
+  dateChipMonth: { fontSize: 11, fontWeight: '700', marginTop: 1 },
+  slotCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  slotTime: { fontSize: 13.5, fontWeight: '800', marginBottom: 1 },
+  slotLabel: { fontSize: 11.5, fontWeight: '600' },
+  gpsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  gpsBtnText: { fontSize: 13.5, fontWeight: '800' },
+  gpsPinnedBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  gpsPinnedTitle: { fontSize: 13, fontWeight: '800' },
+  gpsPinnedCoords: { fontSize: 11.5, fontWeight: '600', marginTop: 1 },
+  clearGpsBtn: { padding: 4 },
+  gpsNoticeText: { fontSize: 12, lineHeight: 17, marginBottom: 10 },
+  inputGroup: { marginBottom: 12 },
+  inputLabel: { fontSize: 12.5, fontWeight: '700', marginBottom: 6 },
+  input: {
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 14,
+  },
+  multilineInput: {
+    height: 76,
+    paddingTop: 10,
+    textAlignVertical: 'top',
+  },
+  priceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  priceLabel: { fontSize: 13.5, fontWeight: '600' },
+  priceVal: { fontSize: 14, fontWeight: '700' },
+  totalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderTopWidth: 1,
+    paddingTop: 12,
+    marginBottom: 14,
+  },
+  totalLabel: { fontSize: 15, fontWeight: '800' },
+  totalVal: { fontSize: 18, fontWeight: '800' },
+  splitBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 10,
+  },
+  splitHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  splitBoxTitle: { fontSize: 12.5, fontWeight: '800', flex: 1 },
+  splitBoxPrice: { fontSize: 13.5, fontWeight: '800' },
+  splitBoxDesc: { fontSize: 11.5, lineHeight: 16 },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  errorText: { fontSize: 13, fontWeight: '700', flex: 1 },
+  bookBtn: {
+    height: 52,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  bookBtnText: { fontSize: 15, fontWeight: '800' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.58)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 390,
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 22,
+    alignItems: 'center',
+  },
+  successIconWrap: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  modalTitle: { fontSize: 20, fontWeight: '800', marginBottom: 8, textAlign: 'center' },
+  modalDesc: { fontSize: 13.5, lineHeight: 19, textAlign: 'center', marginBottom: 16 },
+  pinBox: {
+    width: '100%',
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginBottom: 18,
+  },
+  pinLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 0.8, marginBottom: 4 },
+  pinDigits: { fontSize: 30, fontWeight: '900', letterSpacing: 6 },
+  modalBtn: {
+    width: '100%',
+    height: 48,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBtnText: { fontSize: 15, fontWeight: '800' },
+});
