@@ -47,6 +47,11 @@ import {
 } from 'lucide-react-native';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { supabase } from '../../lib/supabase';
+import {
+  buildGoogleMapsUrl,
+  calculateDistanceKm,
+  getCurrentCoordinates,
+} from '../../lib/location';
 
 type BookingStatus =
   | 'pending'
@@ -262,24 +267,13 @@ function matchesPriestArea(
   return areas.some((area) => haystack.includes(area));
 }
 
-function getCurrentCoords(): Promise<{ lat: number; lng: number } | null> {
-  return new Promise((resolve) => {
-    const geo = (globalThis as any).navigator?.geolocation;
-    if (!geo) {
-      resolve(null);
-      return;
-    }
-    geo.getCurrentPosition(
-      (pos: any) => {
-        resolve({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        });
-      },
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout: 7000 }
-    );
-  });
+async function getCurrentCoords(): Promise<{ lat: number; lng: number } | null> {
+  const res = await getCurrentCoordinates();
+  if (!res.coords) return null;
+  return {
+    lat: Number(res.coords.latitude.toFixed(6)),
+    lng: Number(res.coords.longitude.toFixed(6)),
+  };
 }
 
 function normalizePhoneDigits(raw: string): string {
@@ -311,6 +305,7 @@ export default function PriestDashboardScreen() {
   const [dropsUsed30d, setDropsUsed30d] = useState(0);
   const [activeTab, setActiveTab] = useState<DashboardTab>('incoming');
   const [areaFilterOnly, setAreaFilterOnly] = useState(true);
+  const [priestGps, setPriestGps] = useState<{ lat: number; lng: number } | null>(null);
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
 
   const [togglingAvail, setTogglingAvail] = useState(false);
@@ -505,6 +500,15 @@ export default function PriestDashboardScreen() {
       loadDashboard();
     }, [loadDashboard])
   );
+  useEffect(() => {
+    let active = true;
+    getCurrentCoords().then((coords) => {
+      if (active && coords) setPriestGps(coords);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Collision-safe Realtime sync
   useEffect(() => {
@@ -1016,11 +1020,11 @@ export default function PriestDashboardScreen() {
   };
 
   const openGoogleMaps = (booking: PriestBookingRow) => {
-    const dest =
-      booking.devotee_lat !== null && booking.devotee_lng !== null
-        ? `${booking.devotee_lat},${booking.devotee_lng}`
-        : encodeURIComponent(`${booking.address}, ${booking.city}`);
-    const url = `https://www.google.com/maps/dir/?api=1&destination=${dest}`;
+    const url = buildGoogleMapsUrl({
+      latitude: booking.devotee_lat,
+      longitude: booking.devotee_lng,
+      address: `${booking.address}, ${booking.city}`,
+    });
     Linking.openURL(url).catch(() => {
       setBannerError('Could not open Maps link on this device.');
     });
@@ -1037,8 +1041,21 @@ export default function PriestDashboardScreen() {
     )
     .sort((a, b) => Number(b.is_priority_rescue) - Number(a.is_priority_rescue));
 
+  const NEARBY_RADIUS_KM = 20;
+
   const areaIncoming = priest
-    ? allEligibleIncoming.filter((b) => matchesPriestArea(b, priest))
+    ? allEligibleIncoming.filter((b) => {
+        if (priestGps && b.devotee_lat !== null && b.devotee_lng !== null) {
+          const dist = calculateDistanceKm(
+            priestGps.lat,
+            priestGps.lng,
+            b.devotee_lat,
+            b.devotee_lng
+          );
+          return dist <= NEARBY_RADIUS_KM;
+        }
+        return matchesPriestArea(b, priest);
+      })
     : allEligibleIncoming;
 
   const incomingBookings = areaFilterOnly ? areaIncoming : allEligibleIncoming;
@@ -1380,12 +1397,15 @@ export default function PriestDashboardScreen() {
                 <View style={styles.relTopRow}>
                   <View style={styles.relChip}>
                     <ShieldCheck size={13} color={tierInfo.color} />
-                    <Text style={[styles.relText, { color: theme.textSecondary }]}>
-                      {isHi ? 'विश्वसनीयता: ' : 'Reliability: '}
-                      <Text style={{ fontWeight: '900', color: theme.text }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Text style={[styles.relText, { color: theme.textSecondary }]}>
+                        {isHi ? 'विश्वसनीयता: ' : 'Reliability: '}
+                      </Text>
+                      <Text style={[styles.relText, { fontWeight: '700', color: theme.text }]}>
                         {priest.reliability_score}%
                       </Text>
-                    </Text>
+                    </View>
+                    
                     <View
                       style={[styles.tierPill, { backgroundColor: tierInfo.bg }]}
                     >
@@ -1402,12 +1422,14 @@ export default function PriestDashboardScreen() {
                       size={13}
                       color={dropsLeft30d > 0 ? '#D97706' : theme.error}
                     />
-                    <Text style={[styles.relText, { color: theme.textSecondary }]}>
-                      {isHi ? 'आपात छूट: ' : 'Drops (30d): '}
-                      <Text style={{ fontWeight: '900', color: theme.text }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Text style={[styles.relText, { color: theme.textSecondary }]}>
+                        {isHi ? 'आपात छूट: ' : 'Drops (30d): '}
+                      </Text>
+                      <Text style={[styles.relText, { fontWeight: '700', color: theme.text }]}>
                         {dropsLeft30d}/2
                       </Text>
-                    </Text>
+                    </View>
                   </View>
                 </View>
 
@@ -1605,8 +1627,14 @@ export default function PriestDashboardScreen() {
                       },
                     ]}
                   >
-                    {isHi ? `मेरा क्षेत्र (${priest.city})` : `My Area (${priest.city})`} (
-                    {areaIncoming.length})
+                    {priestGps
+                      ? isHi
+                        ? 'आसपास (20 किमी)'
+                        : 'Nearby (20 km)'
+                      : isHi
+                      ? `मेरा क्षेत्र (${priest.city})`
+                      : `My Area (${priest.city})`}{' '}
+                    ({areaIncoming.length})
                   </Text>
                 </TouchableOpacity>
 
@@ -1778,12 +1806,22 @@ export default function PriestDashboardScreen() {
                             </Text>
                           </View>
 
-                          {booking.devotee_lat !== null && (
-                            <View style={styles.gpsBadge}>
-                              <MapPin size={10} color="#16A34A" />
-                              <Text style={styles.gpsBadgeText}>GPS</Text>
-                            </View>
-                          )}
+                          {booking.devotee_lat !== null &&
+                            booking.devotee_lng !== null && (
+                              <View style={styles.gpsBadge}>
+                                <MapPin size={10} color="#16A34A" />
+                                <Text style={styles.gpsBadgeText}>
+                                  {priestGps
+                                    ? `${calculateDistanceKm(
+                                        priestGps.lat,
+                                        priestGps.lng,
+                                        booking.devotee_lat,
+                                        booking.devotee_lng
+                                      )} km`
+                                    : 'GPS'}
+                                </Text>
+                              </View>
+                            )}
                         </View>
 
                         <Text
@@ -2380,7 +2418,9 @@ export default function PriestDashboardScreen() {
         visible={!!dropTarget}
         transparent
         animationType="fade"
-        onRequestClose={() => !dropping && setDropTarget(null)}
+        onRequestClose={() => {
+          if (!dropping) setDropTarget(null);
+        }}
       >
         <Pressable
           style={styles.modalBackdrop}
@@ -2744,7 +2784,9 @@ export default function PriestDashboardScreen() {
         visible={!!safetyTarget}
         transparent
         animationType="fade"
-        onRequestClose={() => !submittingSafety && setSafetyTarget(null)}
+        onRequestClose={() => {
+          if (!submittingSafety) setSafetyTarget(null);
+        }}
       >
         <Pressable
           style={styles.modalBackdrop}

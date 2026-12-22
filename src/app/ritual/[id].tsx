@@ -34,6 +34,10 @@ import {
 } from 'lucide-react-native';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { supabase } from '../../lib/supabase';
+import {
+  getCurrentCoordinates,
+  reverseGeocodeLocation,
+} from '../../lib/location';
 
 interface RitualData {
   id: string;
@@ -183,70 +187,47 @@ export default function RitualDetailScreen() {
     loadData();
   }, [id]);
 
-  const handlePinGpsLocation = () => {
+  const handlePinGpsLocation = async () => {
     setGpsNotice(null);
-    const geo = (globalThis as any).navigator?.geolocation;
-    if (!geo) {
-      setGpsNotice(
-        isHi
-          ? 'इस डिवाइस पर GPS उपलब्ध नहीं है। आप नीचे पूरा पता दर्ज कर सकते हैं।'
-          : 'GPS is unavailable on this browser/device. Your typed address will still be used.'
-      );
-      return;
-    }
-
     setPinningGps(true);
-    geo.getCurrentPosition(
-      async (pos: any) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        setDevoteeLat(lat);
-        setDevoteeLng(lng);
 
-        try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16`
-          );
-          const data = await res.json();
-          const addr = data?.address || {};
-          const place =
-            addr.city ||
-            addr.town ||
-            addr.village ||
-            addr.suburb ||
-            addr.state_district ||
-            '';
-          const state = addr.state || '';
-          const cityLabel = place ? (state ? `${place}, ${state}` : place) : '';
-
-          if (cityLabel && !city.trim()) {
-            setCity(cityLabel);
-          }
-
-          const roadParts = [
-            addr.house_number,
-            addr.road,
-            addr.neighbourhood || addr.suburb,
-          ].filter(Boolean);
-          if (roadParts.length > 0 && !address.trim()) {
-            setAddress(roadParts.join(', '));
-          }
-        } catch {
-          // Coordinates are already saved even if reverse lookup fails
-        } finally {
-          setPinningGps(false);
-        }
-      },
-      () => {
-        setPinningGps(false);
+    try {
+      const result = await getCurrentCoordinates();
+      if (!result.coords) {
         setGpsNotice(
-          isHi
-            ? 'लोकेशन अनुमति अस्वीकृत। कृपया ब्राउज़र/फ़ोन से GPS अनुमति दें या पता स्वयं लिखें।'
-            : 'Location permission denied. Allow GPS access or simply type your address below.'
+          result.permissionDenied
+            ? isHi
+              ? 'लोकेशन अनुमति अस्वीकृत। कृपया फ़ोन/ब्राउज़र में GPS अनुमति दें या पता स्वयं लिखें।'
+              : 'Location permission denied. Allow GPS access in settings or type your address below.'
+            : isHi
+            ? 'GPS लोकेशन नहीं मिल सकी। कृपया Location चालू करें या पता स्वयं लिखें।'
+            : result.error || 'Could not capture GPS location. You can still type your address below.'
         );
-      },
-      { enableHighAccuracy: true, timeout: 10000 }
-    );
+        return;
+      }
+
+      const lat = Number(result.coords.latitude.toFixed(6));
+      const lng = Number(result.coords.longitude.toFixed(6));
+      setDevoteeLat(lat);
+      setDevoteeLng(lng);
+
+      const resolved = await reverseGeocodeLocation(lat, lng);
+      if (resolved) {
+        const cityBase = [resolved.city, resolved.state].filter(Boolean).join(', ');
+        const cityWithPin = resolved.pincode
+          ? cityBase
+            ? `${cityBase} (${resolved.pincode})`
+            : resolved.pincode
+          : cityBase;
+
+        if (cityWithPin) setCity(cityWithPin);
+        if (!address.trim() && (resolved.street || resolved.formatted)) {
+          setAddress(resolved.street || resolved.formatted);
+        }
+      }
+    } finally {
+      setPinningGps(false);
+    }
   };
 
   const price = withSamagri

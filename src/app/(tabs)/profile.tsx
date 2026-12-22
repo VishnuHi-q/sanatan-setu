@@ -630,7 +630,9 @@ export default function ProfileScreen() {
         visible={editOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => !savingProfile && setEditOpen(false)}
+        onRequestClose={() => {
+          if (!savingProfile) setEditOpen(false);
+        }}
       >
         <Pressable
           style={styles.modalBackdrop}
@@ -724,7 +726,9 @@ export default function ProfileScreen() {
         visible={signOutOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => !signingOut && setSignOutOpen(false)}
+        onRequestClose={() => {
+          if (!signingOut) setSignOutOpen(false);
+        }}
       >
         <Pressable
           style={styles.modalBackdrop}
