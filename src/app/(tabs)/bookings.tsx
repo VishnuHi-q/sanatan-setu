@@ -477,7 +477,7 @@ export default function DevoteeBookingsScreen() {
               image_url,
               duration_mins
             ),
-            priest:priest_profiles (
+            priest:priest_profiles!priest_id (
               full_name,
               city,
               experience_years,
