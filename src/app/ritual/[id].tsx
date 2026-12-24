@@ -551,25 +551,52 @@ export default function RitualDetailScreen() {
                   </Text>
                 </View>
               ) : null}
-              <TouchableOpacity
-                onPress={() => {
-                  setPreferredPriestId(null);
-                  setSlotCheckState('idle');
-                }}
-                style={[
-                  styles.prefPoolBtn,
-                  {
-                    borderColor: theme.border,
-                    backgroundColor: theme.surfaceSubtle,
-                  },
-                ]}
-              >
-                <Text style={[styles.prefPoolBtnText, { color: theme.text }]}>
-                  {isHi
-                    ? 'इसके बजाय किसी भी नज़दीकी (20 km) आचार्य से मिलान करें'
-                    : 'Match any nearby (20 km) Acharya instead'}
-                </Text>
-              </TouchableOpacity>
+              <View style={styles.prefActionRow}>
+                <TouchableOpacity
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(tabs)/pujas',
+                      params: { preferred_priest_id: preferredPriestId },
+                    } as any)
+                  }
+                  style={[
+                    styles.prefPoolBtn,
+                    {
+                      borderColor: theme.borderActive,
+                      backgroundColor: theme.primaryContainer,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.prefPoolBtnText,
+                      { color: theme.onPrimaryContainer },
+                    ]}
+                  >
+                    {isHi ? 'दूसरी पूजा चुनें' : 'Choose a different puja'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => {
+                    setPreferredPriestId(null);
+                    setSlotCheckState('idle');
+                  }}
+                  style={[
+                    styles.prefPoolBtn,
+                    {
+                      borderColor: theme.border,
+                      backgroundColor: theme.surfaceSubtle,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.prefPoolBtnText, { color: theme.text }]}>
+                    {isHi
+                      ? 'इसके बजाय किसी भी नज़दीकी (20 km) आचार्य से मिलान करें'
+                      : 'Match any nearby (20 km) Acharya instead'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           ) : null}
 
@@ -1562,13 +1589,18 @@ const styles = StyleSheet.create({
   prefCardSub: { fontSize: 12.5, lineHeight: 17 },
   prefStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   prefStatusText: { fontSize: 12.5, fontWeight: '700' },
+  prefActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 2,
+  },
   prefPoolBtn: {
     alignSelf: 'flex-start',
     borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 7,
-    marginTop: 2,
   },
   prefPoolBtnText: { fontSize: 12, fontWeight: '700' },
 });

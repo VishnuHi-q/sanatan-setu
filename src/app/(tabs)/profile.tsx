@@ -255,7 +255,7 @@ export default function ProfileScreen() {
       if (userId) {
         await setLastUsedMode(userId, 'priest');
       }
-      router.push('/(priest)/dashboard' as any);
+      router.replace('/(priest)/dashboard' as any);
       return;
     }
 
