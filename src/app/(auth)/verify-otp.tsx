@@ -7,6 +7,7 @@ import {
   Pressable,
   StyleSheet,
   KeyboardAvoidingView,
+  ScrollView,
   Platform,
   useWindowDimensions,
   Animated,
@@ -47,7 +48,7 @@ export default function VerifyOtpScreen() {
   const [timer, setTimer] = useState(30);
   const [isVerifying, setIsVerifying] = useState(false);
 
-  const inputRefs = useRef<Array<TextInput | null>>([]);
+  const inputRefs = useRef<Array<React.ComponentRef<typeof TextInput> | null>>([]);
   const { width, height } = useWindowDimensions();
   const router = useRouter();
   const { phone } = useLocalSearchParams();
@@ -126,7 +127,7 @@ export default function VerifyOtpScreen() {
   };
 
   return (
-    <View style={[styles.container, { width, height }]}>
+    <View style={styles.container}>
       <Animated.Image
         source={require('../../../assets/images/temple-bg.png')}
         style={[StyleSheet.absoluteFill, { width, height }]}
@@ -141,6 +142,13 @@ export default function VerifyOtpScreen() {
       <StatusBar style="light" />
 
       <SafeAreaWrapper>
+        <ScrollView
+          style={{ flex: 1, width: '100%' }}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          automaticallyAdjustKeyboardInsets
+        >
         <View style={styles.topBar}>
           <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
             <Text style={styles.backArrow}>←</Text>
@@ -236,6 +244,7 @@ export default function VerifyOtpScreen() {
             </View>
           </View>
         </View>
+        </ScrollView>
       </SafeAreaWrapper>
     </View>
   );
@@ -244,7 +253,8 @@ export default function VerifyOtpScreen() {
 function SafeAreaWrapper({ children }: { children: React.ReactNode }) {
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'web' ? undefined : 'padding'}
+      keyboardVerticalOffset={Platform.OS === 'android' ? 20 : 0}
       style={{ flex: 1, width: '100%' }}
     >
       {children}
@@ -254,7 +264,12 @@ function SafeAreaWrapper({ children }: { children: React.ReactNode }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000', overflow: 'hidden' },
-  topBar: { paddingHorizontal: 28, paddingTop: 60, paddingBottom: 20 },
+  scrollContent: { flexGrow: 1, justifyContent: 'space-between', paddingBottom: 32 },
+  topBar: {
+    paddingHorizontal: 24,
+    paddingTop: Platform.OS === 'android' ? 46 : 60,
+    paddingBottom: 12,
+  },
   backButton: { flexDirection: 'row', alignItems: 'center' },
   backArrow: { color: '#FBBF24', fontSize: 24, marginRight: 8, fontWeight: 'bold' },
   backText: { color: '#FFF', fontSize: 16, fontWeight: '600' },
@@ -263,6 +278,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
+    paddingBottom: 24,
   },
   cardContainer: { width: '100%', maxWidth: 440 },
   glassCard: {

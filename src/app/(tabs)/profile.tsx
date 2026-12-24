@@ -58,6 +58,7 @@ export default function ProfileScreen() {
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string | null>(null);
   const [phone, setPhone] = useState<string>('');
+  const [allowDualRole, setAllowDualRole] = useState(false);
   const [fullName, setFullName] = useState<string>('');
   const [city, setCity] = useState<string>('');
 
@@ -99,7 +100,7 @@ export default function ProfileScreen() {
       const [profileRes, bookingsRes, priestRes] = await Promise.all([
         supabase
           .from('profiles')
-          .select('full_name, city')
+          .select('full_name, city, allow_dual_role')
           .eq('id', user.id)
           .maybeSingle(),
         supabase
@@ -116,6 +117,7 @@ export default function ProfileScreen() {
       if (profileRes.data) {
         setFullName(profileRes.data.full_name || '');
         setCity(profileRes.data.city || '');
+        setAllowDualRole(Boolean(profileRes.data?.allow_dual_role));
       }
 
       if (bookingsRes.data) {
@@ -189,23 +191,11 @@ export default function ProfileScreen() {
     }
 
     if (priestInfo.verification_status === 'approved') {
-      router.push('/priest/dashboard');
-      return;
-    } {
-      // Phase 4C will attach router.push('/priest/dashboard') here
-      setPortalNote(
-        isHi
-          ? 'आपका आचार्य खाता सत्यापित है! Phase 4C में आपका लाइव आचार्य डैशबोर्ड यहीं से खुलेगा।'
-          : 'Your Acharya account is approved! Your live Priest Dashboard connects right here in Phase 4C.'
-      );
+      router.replace('/(priest)/dashboard' as any);
       return;
     }
 
-    setPortalNote(
-      isHi
-        ? 'आपका आचार्य आवेदन 5-चरणीय सत्यापन प्रक्रिया में है। स्वीकृति के बाद लाइव बुकिंग शुरू हो जाएगी।'
-        : 'Your Acharya application is under our 5-stage review. Live booking requests unlock once approved.'
-    );
+    router.push('/(onboarding)/priest-roadmap' as any);
   };
 
   const handleConfirmSignOut = async () => {

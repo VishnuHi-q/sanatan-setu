@@ -232,8 +232,10 @@ export default function VerifiedPriestsScreen() {
             </View>
           ) : filtered.length > 0 ? (
             filtered.map((priest) => (
-              <View
+              <TouchableOpacity
                 key={priest.id}
+                activeOpacity={0.88}
+                onPress={() => router.push(`/priest/${priest.id}` as any)}
                 style={[
                   styles.priestCard,
                   { backgroundColor: theme.surface, borderColor: theme.border },
@@ -333,7 +335,7 @@ export default function VerifiedPriestsScreen() {
                     </Text>
                   </TouchableOpacity>
                 </View>
-              </View>
+              </TouchableOpacity>
             ))
           ) : (
             <View

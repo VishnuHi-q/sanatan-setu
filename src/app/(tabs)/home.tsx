@@ -834,8 +834,10 @@ export default function DevoteeHomeScreen() {
               contentContainerStyle={styles.priestRow}
             >
               {priests.map((priest) => (
-                <View
+                <TouchableOpacity
                   key={priest.id}
+                  activeOpacity={0.85}
+                  onPress={() => router.push(`/priest/${priest.id}` as any)}
                   style={[
                     styles.priestCard,
                     { backgroundColor: theme.surface, borderColor: theme.border },
@@ -882,7 +884,7 @@ export default function DevoteeHomeScreen() {
                       {priest.experienceYears} {isHi ? 'वर्ष अनुभव' : 'yrs exp'}
                     </Text>
                   </View>
-                </View>
+                </TouchableOpacity>
               ))}
             </ScrollView>
           ) : (

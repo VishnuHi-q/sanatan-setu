@@ -44,7 +44,7 @@ const textContent = {
     desc: 'प्रामाणिक अनुष्ठान और सत्यापित पुरोहित, अब सीधे आपके द्वार पर।',
     badge1: 'सत्यापित पुरोहित',
     badge2: 'विश्वसनीय एवं सुरक्षित',
-    devotee: 'स्वागतम्, भक्त',
+    devotee: 'स्वागतम् • सनातन सेतु',
     loginHeader: 'प्रवेश करें',
     subText: 'प्रामाणिक वैदिक अनुष्ठानों का अनुभव करें।',
     mobileLabel: 'मोबाइल नंबर',
@@ -63,7 +63,7 @@ const textContent = {
     desc: 'Authentic rituals and verified priests, brought directly to your home.',
     badge1: 'Verified priests',
     badge2: 'Trusted & secure',
-    devotee: '🙏Welcome, devotee🙏',
+    devotee: '🙏 Welcome to Sanatan Setu 🙏',
     loginHeader: 'Sign in to continue',
     subText: 'Experience authentic Vedic rituals.',
     mobileLabel: 'Mobile number',
@@ -92,6 +92,7 @@ export default function LoginScreen() {
   const bgScaleAnim = useRef(new Animated.Value(1)).current;
   const gatekeeperOpacity = useRef(new Animated.Value(1)).current;
   const buttonScaleAnim = useRef(new Animated.Value(1)).current;
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   useEffect(() => {
     const loop = Animated.loop(
@@ -198,9 +199,10 @@ export default function LoginScreen() {
 
       <StatusBar style="light" />
 
-      {/* --- MAIN INTERFACE --- */}
+     {/* --- MAIN INTERFACE --- */}
       <SafeAreaWrapper>
         <ScrollView
+          ref={scrollViewRef}
           style={styles.scrollView}
           contentContainerStyle={[
             styles.scrollContent,
@@ -208,6 +210,7 @@ export default function LoginScreen() {
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
           {/* Top Bar */}
           <View style={styles.topBar}>
@@ -323,6 +326,11 @@ export default function LoginScreen() {
                     keyboardType="numeric"
                     maxLength={10}
                     value={phoneNumber}
+                    onFocus={() => {
+                      setTimeout(() => {
+                        scrollViewRef.current?.scrollToEnd({ animated: true });
+                      }, 180);
+                    }}
                     onChangeText={(text) => {
                       setPhoneNumber(text.replace(/\D/g, ''));
                       setSent(false);
@@ -450,7 +458,8 @@ export default function LoginScreen() {
 function SafeAreaWrapper({ children }: { children: React.ReactNode }) {
   return (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'web' ? undefined : 'padding'}
+      keyboardVerticalOffset={Platform.OS === 'android' ? 20 : 0}
       style={{ flex: 1, width: '100%' }}
     >
       {children}
@@ -482,9 +491,10 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     width: '100%',
-    minHeight: Platform.OS === 'web' ? ('100vh' as any) : '100%',
+    ...(Platform.OS === 'web' ? { minHeight: '100vh' as any } : {}),
     justifyContent: 'space-between',
-    paddingVertical: 20,
+    paddingTop: Platform.OS === 'android' ? 42 : 20,
+    paddingBottom: 28,
   },
 
   // --- Top Bar ---

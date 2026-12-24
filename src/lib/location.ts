@@ -58,18 +58,28 @@ export async function getCurrentCoordinates(): Promise<LocationResult> {
   }
 
   try {
+    const servicesEnabled = await Location.hasServicesEnabledAsync();
+    if (!servicesEnabled) {
+      return {
+        coords: null,
+        error:
+          'Phone Location (GPS) is turned off. Please enable Location in quick settings.',
+      };
+    }
+
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
       return {
         coords: null,
-        error: 'Location permission was denied. Please enable GPS in phone settings.',
+        error:
+          'Location permission was denied. Please enable GPS in phone settings.',
         permissionDenied: true,
       };
     }
 
-    // Fast path: reuse a fresh OS GPS fix (<= 30s old) so Start Journey responds instantly
+    // Fast path: reuse a fresh OS GPS fix (<= 60s old)
     const recent = await Location.getLastKnownPositionAsync({
-      maxAge: 30000,
+      maxAge: 60000,
     });
     if (recent) {
       return {
@@ -82,34 +92,53 @@ export async function getCurrentCoordinates(): Promise<LocationResult> {
       };
     }
 
-    // Fresh fix capped at 5 seconds so indoor GPS never stalls the button
-    let timeoutId: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const position = await Promise.race<Location.LocationObject | null>([
-        Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        }),
-        new Promise<null>((resolve) => {
-          timeoutId = setTimeout(() => resolve(null), 5000);
-        }),
-      ]);
-      if (timeoutId) clearTimeout(timeoutId);
-
-      if (position) {
-        return {
-          coords: {
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
-            accuracy: position.coords.accuracy,
-          },
-          error: null,
-        };
+    const tryLock = async (
+      accuracy: Location.LocationAccuracy,
+      timeoutMs: number
+    ): Promise<Location.LocationObject | null> => {
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const pos = await Promise.race<Location.LocationObject | null>([
+          Location.getCurrentPositionAsync({ accuracy }),
+          new Promise<null>((resolve) => {
+            timeoutId = setTimeout(() => resolve(null), timeoutMs);
+          }),
+        ]);
+        if (timeoutId) clearTimeout(timeoutId);
+        return pos;
+      } catch {
+        if (timeoutId) clearTimeout(timeoutId);
+        return null;
       }
-    } catch {
-      if (timeoutId) clearTimeout(timeoutId);
+    };
+
+    // 1. Try Balanced accuracy (8s)
+    const balanced = await tryLock(Location.Accuracy.Balanced, 8000);
+    if (balanced) {
+      return {
+        coords: {
+          latitude: balanced.coords.latitude,
+          longitude: balanced.coords.longitude,
+          accuracy: balanced.coords.accuracy,
+        },
+        error: null,
+      };
     }
 
-    // Fallback to last known fix if the 5-second indoor lock timed out
+    // 2. Indoor fallback: Low accuracy (Wi-Fi / Cell tower lock in ~2-4s)
+    const low = await tryLock(Location.Accuracy.Low, 4000);
+    if (low) {
+      return {
+        coords: {
+          latitude: low.coords.latitude,
+          longitude: low.coords.longitude,
+          accuracy: low.coords.accuracy,
+        },
+        error: null,
+      };
+    }
+
+    // 3. Final fallback: last known OS location
     const lastKnown = await Location.getLastKnownPositionAsync();
     if (lastKnown) {
       return {
@@ -124,7 +153,8 @@ export async function getCurrentCoordinates(): Promise<LocationResult> {
 
     return {
       coords: null,
-      error: 'Could not lock GPS signal. Make sure Location Services are turned on.',
+      error:
+        'Could not lock GPS signal. Make sure Location Services are turned on.',
     };
   } catch (err: any) {
     return {
@@ -206,7 +236,10 @@ export async function reverseGeocodeLocation(
 ): Promise<ResolvedAddress | null> {
   try {
     if (Platform.OS !== 'web') {
-      const results = await Location.reverseGeocodeAsync({ latitude, longitude });
+      const results = await Location.reverseGeocodeAsync({
+        latitude,
+        longitude,
+      });
       const place = results?.[0];
       if (!place) return null;
 
@@ -217,7 +250,9 @@ export async function reverseGeocodeLocation(
       const city = place.city || place.subregion || place.district || '';
       const state = place.region || '';
       const pincode = (place.postalCode || '').replace(/\D/g, '').slice(0, 6);
-      const formatted = [street, city, state, pincode].filter(Boolean).join(', ');
+      const formatted = [street, city, state, pincode]
+        .filter(Boolean)
+        .join(', ');
 
       return { street, city, state, pincode, formatted };
     }
@@ -236,7 +271,12 @@ export async function reverseGeocodeLocation(
     ].filter(Boolean);
     const street = streetParts.join(', ');
     const city =
-      addr.city || addr.town || addr.village || addr.state_district || addr.county || '';
+      addr.city ||
+      addr.town ||
+      addr.village ||
+      addr.state_district ||
+      addr.county ||
+      '';
     const state = addr.state || '';
     const pincode = String(addr.postcode || '')
       .replace(/\D/g, '')

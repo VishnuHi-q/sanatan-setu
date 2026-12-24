@@ -1656,7 +1656,7 @@ export default function DevoteeBookingsScreen() {
         visible={!!cancelTarget}
         transparent
         animationType="fade"
-        onRequestClose={() => !cancelling && setCancelTarget(null)}
+        onRequestClose={() => { if (!cancelling) setCancelTarget(null); }}
       >
         <Pressable
           style={styles.modalBackdrop}
@@ -1821,7 +1821,7 @@ export default function DevoteeBookingsScreen() {
         visible={!!rescheduleTarget}
         transparent
         animationType="fade"
-        onRequestClose={() => !rescheduling && setRescheduleTarget(null)}
+        onRequestClose={() => { if (!rescheduling) setRescheduleTarget(null); }}
       >
         <Pressable
           style={styles.modalBackdrop}
@@ -1968,7 +1968,7 @@ export default function DevoteeBookingsScreen() {
         visible={!!reviewTarget}
         transparent
         animationType="fade"
-        onRequestClose={() => !submittingReview && setReviewTarget(null)}
+        onRequestClose={() => { if (!submittingReview) setReviewTarget(null); }}
       >
         <Pressable
           style={styles.modalBackdrop}
