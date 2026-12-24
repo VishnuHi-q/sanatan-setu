@@ -83,6 +83,12 @@ interface PriestProfile {
   same_day_cancellations: number;
   cooldown_until: string | null;
   needs_admin_review: boolean;
+  avatar_url?: string | null;
+}
+
+interface DevoteeAvatarInfo {
+  full_name: string | null;
+  avatar_url: string | null;
 }
 
 interface RitualRef {
@@ -305,6 +311,9 @@ export default function PriestDashboardScreen() {
   const [priestFeedbackMap, setPriestFeedbackMap] = useState<
     Record<string, PriestSubmittedFeedback>
   >({});
+  const [devoteeAvatarMap, setDevoteeAvatarMap] = useState<
+    Record<string, DevoteeAvatarInfo>
+  >({});
   const [dropsUsed30d, setDropsUsed30d] = useState(0);
   const [activeTab, setActiveTab] = useState<DashboardTab>('incoming');
   const [areaFilterOnly, setAreaFilterOnly] = useState(true);
@@ -446,7 +455,7 @@ export default function PriestDashboardScreen() {
         const { data: priestRow, error: priestErr } = await supabase
           .from('priest_profiles')
           .select(
-            'id, user_id, full_name, city, service_areas, experience_years, vedic_qualification, verification_status, is_available, rating, total_pujas_completed, reliability_score, same_day_cancellations, cooldown_until, needs_admin_review'
+            'id, user_id, full_name, city, service_areas, experience_years, vedic_qualification, verification_status, is_available, rating, total_pujas_completed, reliability_score, same_day_cancellations, cooldown_until, needs_admin_review, avatar_url'
           )
           .eq('user_id', user.id)
           .maybeSingle();
@@ -472,6 +481,7 @@ export default function PriestDashboardScreen() {
           cooldown_until: priestRow.cooldown_until || null,
           needs_admin_review: Boolean(priestRow.needs_admin_review),
           is_available: Boolean(priestRow.is_available),
+          avatar_url: priestRow.avatar_url || null,
         };
         setPriest(loadedPriest);
 
@@ -556,6 +566,25 @@ export default function PriestDashboardScreen() {
         );
 
         setBookings(normalized);
+
+        if (normalized.length > 0) {
+          const { data: avatarRows, error: avatarErr } = await supabase.rpc(
+            'get_booking_devotee_avatars',
+            { p_booking_ids: normalized.map((b) => b.id) }
+          );
+          if (!avatarErr && Array.isArray(avatarRows)) {
+            const avMap: Record<string, DevoteeAvatarInfo> = {};
+            for (const row of avatarRows as any[]) {
+              avMap[row.booking_id] = {
+                full_name: row.full_name || null,
+                avatar_url: row.avatar_url || null,
+              };
+            }
+            setDevoteeAvatarMap(avMap);
+          }
+        } else {
+          setDevoteeAvatarMap({});
+        }
 
         const fbMap: Record<string, PriestSubmittedFeedback> = {};
         if (!feedbackRes.error && feedbackRes.data) {
@@ -1342,7 +1371,15 @@ export default function PriestDashboardScreen() {
                     { backgroundColor: theme.primaryContainer },
                   ]}
                 >
-                  <Award size={22} color={theme.primary} />
+                  {priest.avatar_url ? (
+                    <Image
+                      source={{ uri: priest.avatar_url }}
+                      style={styles.priestAvatarImg}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <Award size={22} color={theme.primary} />
+                  )}
                 </View>
 
                 <View style={{ flex: 1 }}>
@@ -1880,6 +1917,16 @@ export default function PriestDashboardScreen() {
                       ab.time_slot === booking.time_slot
                   );
 
+                const devoteeInfo = devoteeAvatarMap[booking.id];
+                const devoteeName =
+                  devoteeInfo?.full_name?.trim() ||
+                  (isHi ? 'यजमान (भक्त)' : 'Yajman (Devotee)');
+                const devoteeInitial = devoteeInfo?.full_name?.trim()
+                  ? devoteeInfo.full_name.trim()[0].toUpperCase()
+                  : isHi
+                  ? 'य'
+                  : 'Y';
+
                 return (
                   <View
                     key={booking.id}
@@ -2080,6 +2127,60 @@ export default function PriestDashboardScreen() {
                         })}
                       </View>
                     )}
+
+                    {/* Devotee (Yajman) Profile Strip */}
+                    <View
+                      style={[
+                        styles.devoteeBanner,
+                        {
+                          backgroundColor: theme.surfaceSubtle,
+                          borderColor: theme.border,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.devoteeAvatar,
+                          {
+                            backgroundColor: theme.primaryContainer,
+                            borderColor: theme.primary,
+                          },
+                        ]}
+                      >
+                        {devoteeInfo?.avatar_url ? (
+                          <Image
+                            source={{ uri: devoteeInfo.avatar_url }}
+                            style={styles.devoteeAvatarImg}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <Text
+                            style={[
+                              styles.devoteeAvatarText,
+                              { color: theme.onPrimaryContainer },
+                            ]}
+                          >
+                            {devoteeInitial}
+                          </Text>
+                        )}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[
+                            styles.devoteeLabel,
+                            { color: theme.textMuted },
+                          ]}
+                        >
+                          {isHi ? 'यजमान (भक्त)' : 'Yajman (Devotee)'}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.devoteeName, { color: theme.text }]}
+                        >
+                          {devoteeName}
+                        </Text>
+                      </View>
+                    </View>
 
                     {/* Schedule, Address & Sankalp Box */}
                     <View
@@ -3435,8 +3536,53 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 23,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  priestAvatarImg: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 23,
+  },
+  devoteeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  devoteeAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  devoteeAvatarImg: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 18,
+  },
+  devoteeAvatarText: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  devoteeLabel: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  devoteeName: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    marginTop: 1,
   },
   nameBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   priestName: { fontSize: 15.5, fontWeight: '800', flexShrink: 1 },

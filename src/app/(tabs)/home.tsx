@@ -54,6 +54,7 @@ interface RitualItem {
 }
 
 interface PriestCardItem {
+  avatarUrl?: string | null;
   id: string;
   fullName: string;
   city: string;
@@ -205,6 +206,7 @@ const CATEGORIES: { key: RitualCategory; en: string; hi: string }[] = [
   { key: 'shanti-jaap', en: 'Shanti & Jaap', hi: 'शांति एवं जाप' },
   { key: 'paths-havan', en: 'Paths & Havan', hi: 'पाठ एवं हवन' },
 ];
+
 function getTodayMuhurat(isHi: boolean) {
   const now = new Date();
   const dayIndex = now.getDay();
@@ -323,7 +325,7 @@ export default function DevoteeHomeScreen() {
         // Load ONLY real, admin-approved priests from Supabase (zero demo records)
         const { data: priestRows } = await supabase
           .from('priest_profiles')
-          .select('id, full_name, city, experience_years, vedic_qualification')
+          .select('id, full_name, city, experience_years, vedic_qualification, avatar_url')
           .eq('verification_status', 'approved')
           .limit(10);
 
@@ -336,6 +338,7 @@ export default function DevoteeHomeScreen() {
               experienceYears: p.experience_years || 0,
               rating: '5.0',
               qualification: p.vedic_qualification || 'Verified Acharya',
+              avatarUrl: p.avatar_url ?? null,
             }))
           );
         } else {
@@ -847,10 +850,21 @@ export default function DevoteeHomeScreen() {
                     <View
                       style={[
                         styles.priestAvatar,
-                        { backgroundColor: theme.primaryContainer },
+                        {
+                          backgroundColor: theme.primaryContainer,
+                          overflow: 'hidden',
+                        },
                       ]}
                     >
-                      <Award size={20} color={theme.primary} />
+                      {priest.avatarUrl ? (
+                        <Image
+                          source={{ uri: priest.avatarUrl }}
+                          style={styles.priestAvatarImg}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <Award size={20} color={theme.primary} />
+                      )}
                     </View>
                     <View style={styles.priestInfo}>
                       <View style={styles.priestNameRow}>
@@ -1286,6 +1300,11 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  priestAvatarImg: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 22,
   },
   priestInfo: { flex: 1 },
   priestNameRow: {

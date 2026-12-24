@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
+  Image,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
@@ -35,6 +36,7 @@ interface VerifiedPriest {
   experience_years: number;
   vedic_qualification: string;
   is_available: boolean;
+  avatar_url?: string | null;
 }
 
 const VETTING_STAGES = [
@@ -62,7 +64,7 @@ export default function VerifiedPriestsScreen() {
       const { data, error } = await supabase
         .from('priest_profiles')
         .select(
-          'id, full_name, city, experience_years, vedic_qualification, is_available'
+          'id, full_name, city, experience_years, vedic_qualification, is_available, avatar_url'
         )
         .eq('verification_status', 'approved')
         .order('experience_years', { ascending: false });
@@ -76,6 +78,7 @@ export default function VerifiedPriestsScreen() {
             experience_years: Number(p.experience_years || 0),
             vedic_qualification: p.vedic_qualification || 'Vedic Acharya',
             is_available: Boolean(p.is_available),
+            avatar_url: p.avatar_url ?? null,
           }))
         );
       } else {
@@ -245,10 +248,21 @@ export default function VerifiedPriestsScreen() {
                   <View
                     style={[
                       styles.avatar,
-                      { backgroundColor: theme.primaryContainer },
+                      {
+                        backgroundColor: theme.primaryContainer,
+                        overflow: 'hidden',
+                      },
                     ]}
                   >
-                    <Award size={22} color={theme.primary} />
+                    {priest.avatar_url ? (
+                      <Image
+                        source={{ uri: priest.avatar_url }}
+                        style={styles.avatarImg}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <Award size={22} color={theme.primary} />
+                    )}
                   </View>
 
                   <View style={{ flex: 1 }}>
@@ -320,7 +334,7 @@ export default function VerifiedPriestsScreen() {
                       5.0
                     </Text>
                     <Text style={[styles.ratingSub, { color: theme.textMuted }]}>
-                      • {isHi ? 'सत्यापित' : 'Verified'}
+                      - {isHi ? 'सत्यापित' : 'Verified'}
                     </Text>
                   </View>
 
@@ -469,6 +483,11 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  avatarImg: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 24,
   },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   priestName: { fontSize: 15.5, fontWeight: '800', flexShrink: 1 },

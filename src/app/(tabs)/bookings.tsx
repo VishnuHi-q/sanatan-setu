@@ -70,6 +70,7 @@ interface PriestRef {
   experience_years: number | null;
   vedic_qualification: string | null;
   rating: number | null;
+  avatar_url: string | null;
 }
 
 interface SubmittedReview {
@@ -477,12 +478,13 @@ export default function DevoteeBookingsScreen() {
               image_url,
               duration_mins
             ),
-            priest:priest_profiles!priest_id (
+           priest:priest_profiles!priest_id (
               full_name,
               city,
               experience_years,
               vedic_qualification,
-              rating
+              rating,
+              avatar_url
             )
           `
           )
@@ -1306,16 +1308,38 @@ export default function DevoteeBookingsScreen() {
                         },
                       ]}
                     >
-                      <ShieldCheck size={18} color={theme.primary} />
+                      <View
+                        style={[
+                          styles.priestBannerAvatar,
+                          {
+                            backgroundColor: theme.surface,
+                            borderColor: theme.primary,
+                          },
+                        ]}
+                      >
+                        {booking.priest.avatar_url ? (
+                          <Image
+                            source={{ uri: booking.priest.avatar_url }}
+                            style={styles.priestBannerAvatarImg}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <ShieldCheck size={18} color={theme.primary} />
+                        )}
+                      </View>
                       <View style={{ flex: 1 }}>
-                        <Text
-                          style={[
-                            styles.priestBannerName,
-                            { color: theme.onPrimaryContainer },
-                          ]}
-                        >
-                          {booking.priest.full_name}
-                        </Text>
+                        <View style={styles.priestBannerNameRow}>
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.priestBannerName,
+                              { color: theme.onPrimaryContainer, flexShrink: 1 },
+                            ]}
+                          >
+                            {booking.priest.full_name}
+                          </Text>
+                          <ShieldCheck size={14} color={theme.primary} />
+                        </View>
                         <Text
                           style={[
                             styles.priestBannerMeta,
@@ -2291,6 +2315,25 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 11,
     marginBottom: 10,
+  },
+  priestBannerAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  priestBannerAvatarImg: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 19,
+  },
+  priestBannerNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   priestBannerName: { fontSize: 14, fontWeight: '800' },
   priestBannerMeta: { fontSize: 12, fontWeight: '600', marginTop: 1 },

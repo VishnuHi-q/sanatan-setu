@@ -2,6 +2,7 @@ import React, { useCallback, useState } from 'react';
 import {
   View,
   Text,
+  Image,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
@@ -42,6 +43,7 @@ interface PublicPriestProfile {
   rating: number | null;
   total_pujas_completed: number | null;
   reliability_score: number | null;
+  avatar_url?: string | null;
 }
 
 interface DevoteeReviewRow {
@@ -100,7 +102,8 @@ export default function PublicPriestDetailScreen() {
               verification_status,
               rating,
               total_pujas_completed,
-              reliability_score
+              reliability_score,
+              avatar_url
             `
             )
             .eq('id', id)
@@ -204,17 +207,26 @@ export default function PublicPriestDetailScreen() {
                     {
                       backgroundColor: theme.primaryContainer,
                       borderColor: theme.primary,
+                      overflow: 'hidden',
                     },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.avatarText,
-                      { color: theme.onPrimaryContainer },
-                    ]}
-                  >
-                    {avatarInitial}
-                  </Text>
+                  {priest.avatar_url ? (
+                    <Image
+                      source={{ uri: priest.avatar_url }}
+                      style={styles.avatarImg}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <Text
+                      style={[
+                        styles.avatarText,
+                        { color: theme.onPrimaryContainer },
+                      ]}
+                    >
+                      {avatarInitial}
+                    </Text>
+                  )}
                 </View>
 
                 <View style={{ flex: 1 }}>
@@ -593,8 +605,14 @@ const styles = StyleSheet.create({
     height: 58,
     borderRadius: 29,
     borderWidth: 2,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  avatarImg: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 29,
   },
   avatarText: { fontSize: 22, fontWeight: '900' },
   name: { fontSize: 19, fontWeight: '800' },
