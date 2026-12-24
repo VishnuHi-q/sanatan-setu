@@ -32,6 +32,7 @@ import {
   ChevronRight,
   Clock,
   AlertCircle,
+  Camera,
 } from 'lucide-react-native';
 import { pickAndUploadAvatar } from '../../lib/avatar';
 import { useAppSettings } from '../../context/AppSettingsContext';
@@ -63,6 +64,9 @@ export default function ProfileScreen() {
   const [allowDualRole, setAllowDualRole] = useState(false);
   const [fullName, setFullName] = useState<string>('');
   const [city, setCity] = useState<string>('');
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarMsg, setAvatarMsg] = useState<{ text: string; isError: boolean } | null>(null);
 
   const [totalBookings, setTotalBookings] = useState(0);
   const [activeBookings, setActiveBookings] = useState(0);
@@ -102,7 +106,7 @@ export default function ProfileScreen() {
       const [profileRes, bookingsRes, priestRes] = await Promise.all([
         supabase
           .from('profiles')
-          .select('full_name, city, allow_dual_role')
+          .select('full_name, city, allow_dual_role, avatar_url')
           .eq('id', user.id)
           .maybeSingle(),
         supabase
@@ -120,6 +124,7 @@ export default function ProfileScreen() {
         setFullName(profileRes.data.full_name || '');
         setCity(profileRes.data.city || '');
         setAllowDualRole(Boolean(profileRes.data?.allow_dual_role));
+        setAvatarUrl(profileRes.data.avatar_url || null);
       }
 
       if (bookingsRes.data) {
@@ -144,6 +149,48 @@ export default function ProfileScreen() {
       loadProfileData();
     }, [loadProfileData])
   );
+
+  const handleChangeAvatar = async () => {
+    if (uploadingAvatar) return;
+    setAvatarMsg(null);
+    setUploadingAvatar(true);
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      const uid = authData.user?.id || userId;
+      if (!uid) {
+        setAvatarMsg({ text: 'Please sign in first.', isError: true });
+        return;
+      }
+
+      const res = await pickAndUploadAvatar(uid);
+      if (res.cancelled) return;
+      if (res.error || !res.url) {
+        setAvatarMsg({
+          text: res.error || 'Failed to upload profile photo.',
+          isError: true,
+        });
+        return;
+      }
+
+      const { error: dbErr } = await supabase
+        .from('profiles')
+        .update({ avatar_url: res.url })
+        .eq('id', uid);
+
+      if (dbErr) {
+        setAvatarMsg({ text: dbErr.message, isError: true });
+        return;
+      }
+
+      setAvatarUrl(res.url);
+      setAvatarMsg({
+        text: isHi ? 'प्रोफ़ाइल फ़ोटो अपडेट हो गई।' : 'Profile photo updated.',
+        isError: false,
+      });
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const openEditModal = () => {
     setProfileMsg(null);
@@ -193,7 +240,7 @@ export default function ProfileScreen() {
     }
 
     if (priestInfo.verification_status === 'approved') {
-      router.replace('/(priest)/dashboard' as any);
+      router.push('/(priest)/dashboard' as any);
       return;
     }
 
@@ -304,19 +351,66 @@ export default function ProfileScreen() {
                 { backgroundColor: theme.surface, borderColor: theme.border },
               ]}
             >
-              <View
-                style={[
-                  styles.avatar,
-                  {
-                    backgroundColor: theme.primaryContainer,
-                    borderColor: theme.primary,
-                  },
-                ]}
+              <TouchableOpacity
+                onPress={handleChangeAvatar}
+                disabled={uploadingAvatar}
+                activeOpacity={0.85}
+                accessibilityLabel="Change profile photo"
+                style={styles.avatarWrap}
               >
-                <Text style={[styles.avatarText, { color: theme.primary }]}>
-                  {avatarInitial}
+                <View
+                  style={[
+                    styles.avatar,
+                    {
+                      backgroundColor: theme.primaryContainer,
+                      borderColor: theme.primary,
+                    },
+                  ]}
+                >
+                  {avatarUrl ? (
+                    <Image
+                      source={{ uri: avatarUrl }}
+                      style={styles.avatarImg}
+                      resizeMode="cover"
+                    />
+                  ) : (
+                    <Text style={[styles.avatarText, { color: theme.primary }]}>
+                      {avatarInitial}
+                    </Text>
+                  )}
+                </View>
+
+                <View
+                  style={[
+                    styles.avatarCameraBadge,
+                    {
+                      backgroundColor: theme.primary,
+                      borderColor: theme.surface,
+                    },
+                  ]}
+                >
+                  {uploadingAvatar ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={theme.onPrimary}
+                      style={{ transform: [{ scale: 0.65 }] }}
+                    />
+                  ) : (
+                    <Camera size={13} color={theme.onPrimary} />
+                  )}
+                </View>
+              </TouchableOpacity>
+
+              {avatarMsg && (
+                <Text
+                  style={[
+                    styles.avatarMsgText,
+                    { color: avatarMsg.isError ? theme.error : theme.success },
+                  ]}
+                >
+                  {avatarMsg.text}
                 </Text>
-              </View>
+              )}
 
               <Text style={[styles.userName, { color: theme.text }]}>
                 {fullName || (isHi ? 'सनातन सेतु भक्त' : 'Sanatan Setu Devotee')}
@@ -815,14 +909,44 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 14,
   },
+  avatarWrap: {
+    width: 74,
+    height: 74,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
   avatar: {
     width: 70,
     height: 70,
     borderRadius: 35,
     borderWidth: 1.5,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
+  },
+  avatarImg: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 35,
+  },
+  avatarCameraBadge: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarMsgText: {
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginBottom: 8,
+    marginTop: -4,
   },
   avatarText: { fontSize: 30, fontWeight: '800' },
   userName: { fontSize: 20, fontWeight: '800', marginBottom: 10 },

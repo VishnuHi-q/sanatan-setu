@@ -1226,7 +1226,7 @@ export default function PriestDashboardScreen() {
         >
           <View style={styles.headerInner}>
             <TouchableOpacity
-              onPress={() => router.navigate('/(priest)/profile' as any)}
+              onPress={() => router.navigate('/(priest)/acharya-profile' as any)}
               style={{
                 width: 38,
                 height: 38,

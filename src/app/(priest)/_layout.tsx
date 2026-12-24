@@ -54,7 +54,7 @@ export default function PriestTabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="profile"
+        name="acharya-profile"
         options={{
           title: isHi ? 'प्रोफ़ाइल' : 'Profile',
           tabBarIcon: ({ color, size }) => <User size={size - 2} color={color} />,

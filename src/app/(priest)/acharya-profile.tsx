@@ -822,7 +822,7 @@ export default function PriestProfileScreen() {
             {/* Switch to Devotee Mode (Admin-Granted Dual Role Only) */}
             {allowDualRole ? (
               <TouchableOpacity
-                onPress={() => router.replace('/(tabs)/home' as any)}
+                onPress={() => router.replace('/(tabs)/profile' as any)}
                 activeOpacity={0.85}
                 style={[
                   styles.switchCard,
