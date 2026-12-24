@@ -33,8 +33,11 @@ import {
   Clock,
   AlertCircle,
   Camera,
+  HelpCircle,
 } from 'lucide-react-native';
 import { pickAndUploadAvatar } from '../../lib/avatar';
+import { setLastUsedMode } from '../../lib/authRouting';
+import { SupportModal } from '../../components/SupportModal';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { supabase } from '../../lib/supabase';
 
@@ -83,6 +86,7 @@ export default function ProfileScreen() {
   const [portalNote, setPortalNote] = useState<string | null>(null);
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
 
   const loadProfileData = useCallback(async () => {
     try {
@@ -232,7 +236,7 @@ export default function ProfileScreen() {
     }
   };
 
-  const handlePriestPortalPress = () => {
+  const handlePriestPortalPress = async () => {
     setPortalNote(null);
     if (!priestInfo) {
       router.push('/(onboarding)/select-role');
@@ -240,6 +244,17 @@ export default function ProfileScreen() {
     }
 
     if (priestInfo.verification_status === 'approved') {
+      if (!allowDualRole) {
+        setPortalNote(
+          isHi
+            ? 'डुअल-रोल सुविधा केवल एडमिन द्वारा अनुमत खातों के लिए उपलब्ध है।'
+            : 'Dual-role switching is enabled only for admin-granted accounts.'
+        );
+        return;
+      }
+      if (userId) {
+        await setLastUsedMode(userId, 'priest');
+      }
       router.push('/(priest)/dashboard' as any);
       return;
     }
@@ -686,6 +701,17 @@ export default function ProfileScreen() {
                 </Text>
                 <ChevronRight size={17} color={theme.textMuted} />
               </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setSupportOpen(true)}
+                style={[styles.supportLinkRow, { borderTopColor: theme.border }]}
+              >
+                <HelpCircle size={18} color={theme.primary} />
+                <Text style={[styles.linkText, { color: theme.text }]}>
+                  {isHi ? 'सहायता और हेल्पलाइन' : 'Help & Support'}
+                </Text>
+                <ChevronRight size={17} color={theme.textMuted} />
+              </TouchableOpacity>
             </View>
 
             {/* Sign Out Button */}
@@ -710,6 +736,12 @@ export default function ProfileScreen() {
             </Text>
           </ScrollView>
         )}
+        <SupportModal
+          visible={supportOpen}
+          onClose={() => setSupportOpen(false)}
+          role="devotee"
+          userId={userId}
+        />
       </SafeAreaView>
 
       {/* Edit Profile Modal */}
@@ -1134,5 +1166,12 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  supportLinkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 13,
+    borderTopWidth: 1,
   },
 });

@@ -555,7 +555,13 @@ export default function PublicPriestDetailScreen() {
 
             {/* Book a Puja CTA */}
             <TouchableOpacity
-              onPress={() => router.push('/(tabs)/pujas' as any)}
+              onPress={() => {
+                const priestKey = Array.isArray(id) ? id[0] : id;
+                router.push({
+                  pathname: '/(tabs)/pujas',
+                  params: priestKey ? { preferred_priest_id: priestKey } : {},
+                } as any);
+              }}
               activeOpacity={0.85}
               style={[styles.ctaBtn, { backgroundColor: theme.primary }]}
             >

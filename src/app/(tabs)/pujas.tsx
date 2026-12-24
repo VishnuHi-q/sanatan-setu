@@ -9,7 +9,7 @@ import {
   Image,
   ActivityIndicator,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
@@ -60,8 +60,49 @@ function mapCategory(raw: string | null | undefined): Exclude<RitualCategory, 'a
 
 export default function PujasCatalogScreen() {
   const router = useRouter();
+  const { preferred_priest_id } = useLocalSearchParams<{
+    preferred_priest_id?: string | string[];
+  }>();
+  const rawPreferredId = Array.isArray(preferred_priest_id)
+    ? preferred_priest_id[0]
+    : preferred_priest_id;
   const { theme, themeMode, toggleTheme, language } = useAppSettings();
   const isHi = language === 'hi';
+
+  const [preferredPriestId, setPreferredPriestId] = useState<string | null>(
+    rawPreferredId || null
+  );
+  const [preferredPriestName, setPreferredPriestName] = useState<string | null>(
+    null
+  );
+
+  useEffect(() => {
+    setPreferredPriestId(rawPreferredId || null);
+  }, [rawPreferredId]);
+
+  useEffect(() => {
+    let active = true;
+    const loadPreferred = async () => {
+      if (!preferredPriestId) {
+        if (active) setPreferredPriestName(null);
+        return;
+      }
+      try {
+        const { data } = await supabase
+          .from('priest_profiles')
+          .select('full_name')
+          .eq('id', preferredPriestId)
+          .maybeSingle();
+        if (active) setPreferredPriestName(data?.full_name || null);
+      } catch {
+        if (active) setPreferredPriestName(null);
+      }
+    };
+    loadPreferred();
+    return () => {
+      active = false;
+    };
+  }, [preferredPriestId]);
 
   const [rituals, setRituals] = useState<RitualCatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -160,6 +201,39 @@ export default function PujasCatalogScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
+          {preferredPriestId ? (
+            <View
+              style={[
+                styles.prefBanner,
+                {
+                  backgroundColor: theme.primaryContainer,
+                  borderColor: theme.borderActive,
+                },
+              ]}
+            >
+              <Sparkles size={15} color={theme.onPrimaryContainer} />
+              <Text
+                style={[
+                  styles.prefBannerText,
+                  { color: theme.onPrimaryContainer },
+                ]}
+              >
+                {isHi
+                  ? `पसंदीदा आचार्य: ${preferredPriestName || 'चयनित'} — कोई भी पूजा चुनें`
+                  : `Requesting ${preferredPriestName || 'selected Acharya'} — choose a puja below`}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setPreferredPriestId(null);
+                  router.setParams({ preferred_priest_id: '' } as any);
+                }}
+                style={styles.prefClearBtn}
+              >
+                <X size={15} color={theme.onPrimaryContainer} />
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           {/* Search Bar */}
           <View
             style={[
@@ -244,7 +318,12 @@ export default function PujasCatalogScreen() {
                   key={item.id}
                   activeOpacity={0.86}
                   onPress={() =>
-                    router.push({ pathname: '/ritual/[id]', params: { id: item.slug } })
+                    router.push({
+                      pathname: '/ritual/[id]',
+                      params: preferredPriestId
+                        ? { id: item.slug, preferred_priest_id: preferredPriestId }
+                        : { id: item.slug },
+                    } as any)
                   }
                   style={[
                     styles.card,
@@ -450,4 +529,16 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   bookChipText: { fontSize: 12.5, fontWeight: '800' },
+  prefBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 12,
+  },
+  prefBannerText: { flex: 1, fontSize: 12.5, fontWeight: '700', lineHeight: 17 },
+  prefClearBtn: { padding: 4 },
 });

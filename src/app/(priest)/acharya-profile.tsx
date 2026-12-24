@@ -13,6 +13,8 @@ import {
   RefreshControl,
 } from 'react-native';
 import { pickAndUploadAvatar } from '../../lib/avatar';
+import { setLastUsedMode } from '../../lib/authRouting';
+import { SupportModal } from '../../components/SupportModal';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -36,6 +38,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Sparkles,
+  HelpCircle,
 } from 'lucide-react-native';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { supabase } from '../../lib/supabase';
@@ -116,6 +119,8 @@ export default function PriestProfileScreen() {
   // Sign out Modal
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
 
   const loadProfile = useCallback(
     async (isPull = false) => {
@@ -822,7 +827,15 @@ export default function PriestProfileScreen() {
             {/* Switch to Devotee Mode (Admin-Granted Dual Role Only) */}
             {allowDualRole ? (
               <TouchableOpacity
-                onPress={() => router.replace('/(tabs)/profile' as any)}
+                onPress={async () => {
+                  try {
+                    const { data: authData } = await supabase.auth.getUser();
+                    if (authData.user?.id) {
+                      await setLastUsedMode(authData.user.id, 'devotee');
+                    }
+                  } catch {}
+                  router.replace('/(tabs)/profile' as any);
+                }}
                 activeOpacity={0.85}
                 style={[
                   styles.switchCard,
@@ -923,6 +936,35 @@ export default function PriestProfileScreen() {
               </TouchableOpacity>
 
               <TouchableOpacity
+                onPress={async () => {
+                  setSupportOpen(true);
+                  try {
+                    const { data: authData } = await supabase.auth.getUser();
+                    if (authData.user?.id) setAuthUserId(authData.user.id);
+                  } catch {}
+                }}
+                style={[
+                  styles.settingRow,
+                  { borderBottomWidth: 1, borderBottomColor: theme.border },
+                ]}
+              >
+                <HelpCircle size={18} color={theme.primary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.settingTitle, { color: theme.text }]}>
+                    {isHi ? 'सहायता और हेल्पलाइन' : 'Help & Support'}
+                  </Text>
+                  <Text
+                    style={[styles.settingSub, { color: theme.textMuted }]}
+                  >
+                    {isHi
+                      ? 'कॉल, व्हाट्सएप, ईमेल और सामान्य प्रश्न'
+                      : 'Call, WhatsApp, email, and FAQs'}
+                  </Text>
+                </View>
+                <ChevronRight size={17} color={theme.textMuted} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
                 onPress={() => setSignOutOpen(true)}
                 style={styles.settingRow}
               >
@@ -943,6 +985,12 @@ export default function PriestProfileScreen() {
             </View>
           </ScrollView>
         )}
+          <SupportModal
+            visible={supportOpen}
+            onClose={() => setSupportOpen(false)}
+            role="priest"
+            userId={authUserId}
+          />
 
         {/* Edit Profile Modal */}
         <Modal

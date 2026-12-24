@@ -105,7 +105,13 @@ function buildNext14Days(isHi: boolean): DateOption[] {
 }
 
 export default function RitualDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, preferred_priest_id } = useLocalSearchParams<{
+    id: string;
+    preferred_priest_id?: string | string[];
+  }>();
+  const initialPreferredPriestId = Array.isArray(preferred_priest_id)
+    ? preferred_priest_id[0]
+    : preferred_priest_id;
   const router = useRouter();
   const { theme, language, themeMode, toggleTheme } = useAppSettings();
   const isHi = language === 'hi';
@@ -140,6 +146,94 @@ export default function RitualDetailScreen() {
   const [bookingInProcess, setBookingInProcess] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmedPin, setConfirmedPin] = useState<string | null>(null);
+
+  // Preferred Acharya Rebooking State
+  const [preferredPriestId, setPreferredPriestId] = useState<string | null>(
+    initialPreferredPriestId || null
+  );
+  const [preferredPriest, setPreferredPriest] = useState<{
+    id: string;
+    full_name: string;
+    city: string | null;
+    rating: number | null;
+    vedic_qualification: string | null;
+  } | null>(null);
+  const [slotCheckState, setSlotCheckState] = useState<
+    'idle' | 'checking' | 'available' | 'busy' | 'blocked' | 'unavailable'
+  >('idle');
+
+  useEffect(() => {
+    setPreferredPriestId(initialPreferredPriestId || null);
+  }, [initialPreferredPriestId]);
+
+  useEffect(() => {
+    let active = true;
+    const loadPreferredPriest = async () => {
+      if (!preferredPriestId) {
+        if (active) setPreferredPriest(null);
+        return;
+      }
+      try {
+        const { data } = await supabase
+          .from('priest_profiles')
+          .select('id, full_name, city, rating, vedic_qualification')
+          .eq('id', preferredPriestId)
+          .maybeSingle();
+        if (active) setPreferredPriest(data || null);
+      } catch {
+        if (active) setPreferredPriest(null);
+      }
+    };
+    loadPreferredPriest();
+    return () => {
+      active = false;
+    };
+  }, [preferredPriestId]);
+
+  const selectedTimeSlot = MUHURAT_SLOTS[selectedSlot]?.time || '';
+
+  useEffect(() => {
+    let active = true;
+    const checkSlot = async () => {
+      if (!preferredPriestId || !selectedDateIso || !selectedTimeSlot) {
+        if (active) setSlotCheckState('idle');
+        return;
+      }
+      setSlotCheckState('checking');
+      try {
+        const { data, error } = await supabase.rpc(
+          'check_preferred_priest_slot',
+          {
+            p_priest_id: preferredPriestId,
+            p_booking_date: selectedDateIso,
+            p_time_slot: selectedTimeSlot,
+          }
+        );
+        if (!active) return;
+        if (error || !data) {
+          // RPC not deployed yet or network error; don't block booking
+          setSlotCheckState('idle');
+          return;
+        }
+        const res = Array.isArray(data) ? data[0] : data;
+        if (res === true || res?.available === true) {
+          setSlotCheckState('available');
+        } else if (res?.reason === 'date_blocked') {
+          setSlotCheckState('blocked');
+        } else if (res?.reason === 'unavailable') {
+          setSlotCheckState('unavailable');
+        } else {
+          setSlotCheckState('busy');
+        }
+      } catch {
+        if (active) setSlotCheckState('idle');
+      }
+    };
+    checkSlot();
+    return () => {
+      active = false;
+    };
+  }, [preferredPriestId, selectedDateIso, selectedTimeSlot]);
 
   useEffect(() => {
     const loadData = async () => {
@@ -260,6 +354,20 @@ export default function RitualDetailScreen() {
       return;
     }
 
+    if (
+      preferredPriestId &&
+      (slotCheckState === 'busy' ||
+        slotCheckState === 'blocked' ||
+        slotCheckState === 'unavailable')
+    ) {
+      setFormError(
+        isHi
+          ? 'चयनित आचार्य जी इस स्लॉट में उपलब्ध नहीं हैं। कृपया दूसरा समय चुनें या ऊपर "नज़दीकी 20 km पूल से मिलान करें" चुनें।'
+          : 'This Acharya is unavailable for the selected slot. Pick another date/time or switch to open 20 km matching above.'
+      );
+      return;
+    }
+
     setBookingInProcess(true);
     try {
       const {
@@ -301,6 +409,14 @@ export default function RitualDetailScreen() {
         advance_amount: advancePayment,
         balance_amount: balancePayment,
         special_notes: notesParts.join(' | '),
+        ...(preferredPriestId
+          ? {
+              preferred_priest_id: preferredPriestId,
+              preferred_expires_at: new Date(
+                Date.now() + 15 * 60 * 1000
+              ).toISOString(),
+            }
+          : {}),
       });
 
       if (error) throw error;
@@ -371,6 +487,92 @@ export default function RitualDetailScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
+          {preferredPriestId ? (
+            <View
+              style={[
+                styles.prefCard,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor:
+                    slotCheckState === 'busy' ||
+                    slotCheckState === 'blocked' ||
+                    slotCheckState === 'unavailable'
+                      ? theme.error
+                      : theme.borderActive,
+                },
+              ]}
+            >
+              <View style={styles.prefCardTop}>
+                <ShieldCheck size={16} color={theme.primary} />
+                <Text style={[styles.prefCardTitle, { color: theme.text }]}>
+                  {isHi
+                    ? `सीधा अनुरोध: ${preferredPriest?.full_name || 'चयनित आचार्य'}`
+                    : `Direct Request: ${preferredPriest?.full_name || 'Selected Acharya'}`}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    setPreferredPriestId(null);
+                    setSlotCheckState('idle');
+                  }}
+                  style={styles.prefDismissBtn}
+                >
+                  <X size={16} color={theme.textMuted} />
+                </TouchableOpacity>
+              </View>
+              <Text style={[styles.prefCardSub, { color: theme.textMuted }]}>
+                {isHi
+                  ? 'यह अनुरोध 15 मिनट तक पहले इन्हें भेजा जाएगा। यदि वे मना करते हैं या समय समाप्त होता है, तो यह स्वतः नज़दीकी 20 km सत्यापित आचार्यों के लिए खुल जाएगा।'
+                  : 'Reserved exclusively for 15 minutes first. If declined or timed out, it automatically opens to verified Acharyas within 20 km.'}
+              </Text>
+              {slotCheckState === 'available' ? (
+                <View style={styles.prefStatusRow}>
+                  <CheckCircle2 size={14} color={theme.success} />
+                  <Text style={[styles.prefStatusText, { color: theme.success }]}>
+                    {isHi ? 'इस स्लॉट में उपलब्ध' : 'Available for this slot'}
+                  </Text>
+                </View>
+              ) : slotCheckState === 'busy' ||
+                slotCheckState === 'blocked' ||
+                slotCheckState === 'unavailable' ? (
+                <View style={styles.prefStatusRow}>
+                  <AlertCircle size={14} color={theme.error} />
+                  <Text style={[styles.prefStatusText, { color: theme.error }]}>
+                    {slotCheckState === 'blocked'
+                      ? isHi
+                        ? 'आचार्य जी इस तिथि पर अवकाश पर हैं।'
+                        : 'Acharya has blocked this date.'
+                      : slotCheckState === 'unavailable'
+                      ? isHi
+                        ? 'आचार्य जी अभी ऑफ़लाइन/अनुपलब्ध हैं।'
+                        : 'Acharya is currently unavailable.'
+                      : isHi
+                      ? 'इस मुहूर्त में पहले से बुकिंग है।'
+                      : 'Already booked for this Muhurat slot.'}
+                  </Text>
+                </View>
+              ) : null}
+              <TouchableOpacity
+                onPress={() => {
+                  setPreferredPriestId(null);
+                  setSlotCheckState('idle');
+                }}
+                style={[
+                  styles.prefPoolBtn,
+                  {
+                    borderColor: theme.border,
+                    backgroundColor: theme.surfaceSubtle,
+                  },
+                ]}
+              >
+                <Text style={[styles.prefPoolBtnText, { color: theme.text }]}>
+                  {isHi
+                    ? 'इसके बजाय किसी भी नज़दीकी (20 km) आचार्य से मिलान करें'
+                    : 'Match any nearby (20 km) Acharya instead'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
           {/* Ritual Hero Image Card */}
           <View style={[styles.heroCard, { borderColor: theme.border }]}>
             {ritual.image_url ? (
@@ -1347,4 +1549,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   modalBtnText: { fontSize: 15, fontWeight: '800' },
+  prefCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    marginBottom: 14,
+    gap: 8,
+  },
+  prefCardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  prefCardTitle: { flex: 1, fontSize: 14, fontWeight: '800' },
+  prefDismissBtn: { padding: 4 },
+  prefCardSub: { fontSize: 12.5, lineHeight: 17 },
+  prefStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  prefStatusText: { fontSize: 12.5, fontWeight: '700' },
+  prefPoolBtn: {
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 2,
+  },
+  prefPoolBtnText: { fontSize: 12, fontWeight: '700' },
 });

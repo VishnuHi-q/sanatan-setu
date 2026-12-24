@@ -2260,9 +2260,32 @@ export default function PriestDashboardScreen() {
                     {activeTab === 'incoming' && (
                       <View style={styles.actionBtnRow}>
                         <TouchableOpacity
-                          onPress={() =>
-                            setDismissedIds((prev) => [...prev, booking.id])
-                          }
+                          onPress={async () => {
+                            const isDirectPreferred =
+                              Boolean(priest) &&
+                              booking.preferred_priest_id === priest?.id &&
+                              Boolean(booking.preferred_expires_at) &&
+                              new Date(booking.preferred_expires_at!).getTime() >
+                                Date.now();
+                            setDismissedIds((prev) => [...prev, booking.id]);
+                            if (isDirectPreferred) {
+                              try {
+                                const { error: decErr } = await supabase.rpc(
+                                  'priest_decline_preferred_booking',
+                                  { p_booking_id: booking.id }
+                                );
+                                if (!decErr) {
+                                  setBannerSuccess(
+                                    isHi
+                                      ? 'अनुरोध अस्वीकार किया गया — अब यह नज़दीकी 20 km आचार्यों के लिए खोल दिया गया है।'
+                                      : 'Request declined — released immediately to the 20 km Acharya pool.'
+                                  );
+                                }
+                              } catch {
+                                // Expiry timer still releases the booking automatically
+                              }
+                            }
+                          }}
                           disabled={isBusy}
                           style={[styles.passBtn, { borderColor: theme.border }]}
                         >

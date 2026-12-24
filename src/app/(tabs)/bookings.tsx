@@ -1666,6 +1666,39 @@ export default function DevoteeBookingsScreen() {
                           </Text>
                         </TouchableOpacity>
                       ) : null}
+
+                      {booking.priest_id && booking.ritual?.slug ? (
+                        <TouchableOpacity
+                          onPress={() =>
+                            router.push({
+                              pathname: '/ritual/[id]',
+                              params: {
+                                id: booking.ritual!.slug,
+                                preferred_priest_id: booking.priest_id!,
+                              },
+                            } as any)
+                          }
+                          style={[
+                            styles.rebookBtn,
+                            {
+                              borderColor: theme.borderActive,
+                              backgroundColor: theme.primaryContainer,
+                            },
+                          ]}
+                        >
+                          <RefreshCw size={14} color={theme.onPrimaryContainer} />
+                          <Text
+                            style={[
+                              styles.rebookBtnText,
+                              { color: theme.onPrimaryContainer },
+                            ]}
+                          >
+                            {isHi
+                              ? 'पंडित जी को फिर से बुक करें'
+                              : 'Book Pandit ji Again'}
+                          </Text>
+                        </TouchableOpacity>
+                      ) : null}
                     </View>
                   )}
                 </View>
@@ -2438,6 +2471,16 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   rateBtnText: { fontSize: 13.5, fontWeight: '800' },
+  rebookBtn: {
+    height: 40,
+    borderRadius: 11,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  rebookBtnText: { fontSize: 13, fontWeight: '800' },
   reviewSubmittedBox: { borderRadius: 11, borderWidth: 1, padding: 10 },
   reviewSubmittedTop: {
     flexDirection: 'row',

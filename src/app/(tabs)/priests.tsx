@@ -339,7 +339,12 @@ export default function VerifiedPriestsScreen() {
                   </View>
 
                   <TouchableOpacity
-                    onPress={() => router.push('/(tabs)/pujas')}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/(tabs)/pujas',
+                        params: { preferred_priest_id: priest.id },
+                      } as any)
+                    }
                     style={[styles.bookBtn, { backgroundColor: theme.primary }]}
                   >
                     <Text

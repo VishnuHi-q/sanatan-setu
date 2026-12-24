@@ -7,10 +7,13 @@ export interface Coordinates {
   accuracy?: number | null;
 }
 
+export const MAX_WEB_ACCURACY_METERS = 5000;
+
 export interface LocationResult {
   coords: Coordinates | null;
   error: string | null;
   permissionDenied?: boolean;
+  lowAccuracy?: boolean;
 }
 
 export interface ResolvedAddress {
@@ -36,11 +39,26 @@ export async function getCurrentCoordinates(): Promise<LocationResult> {
     return new Promise((resolve) => {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          const acc = pos.coords.accuracy;
+          if (
+            typeof acc === 'number' &&
+            Number.isFinite(acc) &&
+            acc > MAX_WEB_ACCURACY_METERS
+          ) {
+            resolve({
+              coords: null,
+              lowAccuracy: true,
+              error: `Approximate network location detected (~${Math.round(
+                acc / 1000
+              )} km accuracy). Please pick your city manually or pin your location from a phone with GPS.`,
+            });
+            return;
+          }
           resolve({
             coords: {
               latitude: pos.coords.latitude,
               longitude: pos.coords.longitude,
-              accuracy: pos.coords.accuracy,
+              accuracy: acc,
             },
             error: null,
           });
