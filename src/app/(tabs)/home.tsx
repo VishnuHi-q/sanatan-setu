@@ -38,6 +38,10 @@ import {
 } from 'lucide-react-native';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { supabase } from '../../lib/supabase';
+import {
+  getCurrentCoordinates,
+  reverseGeocodeLocation,
+} from '../../lib/location';
 
 type RitualCategory = 'all' | 'home-pujas' | 'sanskar' | 'shanti-jaap' | 'paths-havan';
 
@@ -354,69 +358,66 @@ export default function DevoteeHomeScreen() {
     loadInitialData();
   }, []);
 
-  const handleDetectGPSLocation = () => {
+  const handleDetectGPSLocation = async () => {
     setLocationHint(null);
-    const geo = (globalThis as any).navigator?.geolocation;
-    if (!geo) {
-      setLocationHint(
-        isHi
-          ? 'इस डिवाइस पर GPS उपलब्ध नहीं है। कृपया अपना शहर या पिन कोड लिखें।'
-          : 'GPS is unavailable here. Please enter your town, city, or 6-digit PIN code.'
-      );
-      return;
-    }
-
     setDetectingLoc(true);
-    geo.getCurrentPosition(
-      async (pos: any) => {
-        try {
-          const { latitude, longitude } = pos.coords;
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=12`
-          );
-          const data = await res.json();
-          const addr = data?.address || {};
-          const place =
-            addr.city ||
-            addr.town ||
-            addr.village ||
-            addr.suburb ||
-            addr.state_district ||
-            addr.county ||
-            '';
-          const state = addr.state || '';
-          const label = place ? (state ? `${place}, ${state}` : place) : '';
 
-          if (label) {
-            await saveCityToProfile(label);
-            setLocationModalOpen(false);
-          } else {
-            setLocationHint(
-              isHi
-                ? 'स्थान पहचाना नहीं जा सका। कृपया शहर या पिन कोड दर्ज करें।'
-                : 'Could not resolve place name. Please enter your city or PIN code.'
-            );
-          }
-        } catch {
+    try {
+      const result = await getCurrentCoordinates();
+      if (!result.coords) {
+        if (result.permissionDenied) {
           setLocationHint(
             isHi
-              ? 'नेटवर्क त्रुटि। कृपया अपना शहर या 6 अंकों का पिन कोड लिखें।'
-              : 'Network issue while detecting location. Please type your city or PIN code.'
+              ? 'लोकेशन अनुमति अस्वीकृत। कृपया फोन सेटिंग में GPS अनुमति दें या शहर/पिन कोड लिखें।'
+              : result.error || 'Location permission denied. You can type any town, village, or 6-digit PIN code below.'
           );
-        } finally {
-          setDetectingLoc(false);
+        } else if (result.lowAccuracy) {
+          setLocationHint(
+            isHi
+              ? 'अनुमानित नेटवर्क लोकेशन मिली। कृपया अपना शहर या 6 अंकों का पिन कोड मैन्युअल रूप से चुनें।'
+              : result.error || 'Approximate network location detected. Please enter your city or 6-digit PIN code manually.'
+          );
+        } else {
+          setLocationHint(
+            isHi
+              ? 'GPS सिग्नल नहीं मिला। कृपया लोकेशन चालू करें या अपना शहर/पिन कोड लिखें।'
+              : result.error || 'GPS is unavailable here. Please enter your town, city, or 6-digit PIN code.'
+          );
         }
-      },
-      () => {
-        setDetectingLoc(false);
+        return;
+      }
+
+      const resolved = await reverseGeocodeLocation(
+        result.coords.latitude,
+        result.coords.longitude
+      );
+      const place = resolved?.city || resolved?.street || '';
+      const state = resolved?.state || '';
+      const label = place
+        ? state && !place.toLowerCase().includes(state.toLowerCase())
+          ? place + ', ' + state
+          : place
+        : resolved?.formatted || '';
+
+      if (label) {
+        await saveCityToProfile(label);
+        setLocationModalOpen(false);
+      } else {
         setLocationHint(
           isHi
-            ? 'लोकेशन अनुमति अस्वीकृत। कृपया अपना शहर, गाँव या पिन कोड दर्ज करें।'
-            : 'Location permission denied. You can type any town, village, or 6-digit PIN code below.'
+            ? 'स्थान पहचाना नहीं जा सका। कृपया शहर या पिन कोड दर्ज करें।'
+            : 'Could not resolve place name. Please enter your city or PIN code.'
         );
-      },
-      { enableHighAccuracy: false, timeout: 10000 }
-    );
+      }
+    } catch {
+      setLocationHint(
+        isHi
+          ? 'नेटवर्क त्रुटि। कृपया अपना शहर या 6 अंकों का पिन कोड लिखें।'
+          : 'Network issue while detecting location. Please type your city or PIN code.'
+      );
+    } finally {
+      setDetectingLoc(false);
+    }
   };
 
   const handleApplyManualLocation = async () => {
