@@ -351,3 +351,30 @@ export function buildGoogleMapsUrl(params: {
 
   return `https://www.google.com/maps/dir/?api=1&destination=${destination}&travelmode=driving`;
 }
+
+/**
+ * Joins street address and city without duplicating city, state, or PIN words.
+ */
+export function formatUniqueAddress(
+  address?: string | null,
+  city?: string | null
+): string {
+  const addr = (address || '').trim();
+  const cty = (city || '').trim();
+  if (!addr) return cty;
+  if (!cty) return addr;
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[\s,()\-./\\]+/g, ' ')
+      .trim();
+  const addrNorm = norm(addr);
+  const ctyNorm = norm(cty);
+  if (!ctyNorm || addrNorm.includes(ctyNorm)) return addr;
+  const addrWords = new Set(addrNorm.split(/\s+/).filter(Boolean));
+  const ctyWords = ctyNorm.split(/\s+/).filter(Boolean);
+  if (ctyWords.length > 0 && ctyWords.every((w) => addrWords.has(w))) {
+    return addr;
+  }
+  return `${addr}, ${cty}`;
+}

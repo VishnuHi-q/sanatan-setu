@@ -52,6 +52,7 @@ import {
   calculateDistanceKm,
   getCurrentCoordinates,
   reverseGeocodeLocation,
+  formatUniqueAddress,
 } from '../../lib/location';
 
 type BookingStatus =
@@ -1170,7 +1171,7 @@ export default function PriestDashboardScreen() {
     const url = buildGoogleMapsUrl({
       latitude: booking.devotee_lat,
       longitude: booking.devotee_lng,
-      address: `${booking.address}, ${booking.city}`,
+      address: formatUniqueAddress(booking.address, booking.city),
     });
     Linking.openURL(url).catch(() => {
       setBannerError('Could not open Maps link on this device.');
@@ -2266,7 +2267,7 @@ export default function PriestDashboardScreen() {
                             { color: theme.textSecondary, flex: 1 },
                           ]}
                         >
-                          {booking.address}, {booking.city}
+                          {formatUniqueAddress(booking.address, booking.city)}
                           {booking.landmark ? ` (${booking.landmark})` : ''}
                         </Text>
                       </View>

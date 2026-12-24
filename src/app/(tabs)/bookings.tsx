@@ -43,6 +43,7 @@ import {
 } from 'lucide-react-native';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { supabase } from '../../lib/supabase';
+import { formatUniqueAddress } from '../../lib/location';
 
 type BookingStatus =
   | 'pending'
@@ -721,7 +722,7 @@ export default function DevoteeBookingsScreen() {
       const dest =
         booking.devotee_lat !== null && booking.devotee_lng !== null
           ? `${booking.devotee_lat},${booking.devotee_lng}`
-          : encodeURIComponent(`${booking.address}, ${booking.city}`);
+          : encodeURIComponent(formatUniqueAddress(booking.address, booking.city));
       const url = `https://www.google.com/maps/dir/?api=1&origin=${booking.priest_live_lat},${booking.priest_live_lng}&destination=${dest}&travelmode=driving`;
       Linking.openURL(url).catch(() => {});
     } else if (booking.devotee_lat !== null && booking.devotee_lng !== null) {
@@ -1282,7 +1283,7 @@ export default function DevoteeBookingsScreen() {
                           { color: theme.textSecondary, flex: 1 },
                         ]}
                       >
-                        {booking.address}, {booking.city}
+                        {formatUniqueAddress(booking.address, booking.city)}
                         {booking.landmark ? ` (${booking.landmark})` : ''}
                       </Text>
                     </View>

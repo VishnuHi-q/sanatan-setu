@@ -30,31 +30,7 @@ import {
 } from 'lucide-react-native';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { supabase } from '../../lib/supabase';
-import { buildGoogleMapsUrl } from '../../lib/location';
-
-function formatUniqueAddress(
-  address?: string | null,
-  city?: string | null
-): string {
-  const addr = (address || '').trim();
-  const cty = (city || '').trim();
-  if (!addr) return cty;
-  if (!cty) return addr;
-  const norm = (s: string) =>
-    s
-      .toLowerCase()
-      .replace(/[\s,()\-./\\]+/g, ' ')
-      .trim();
-  const addrNorm = norm(addr);
-  const ctyNorm = norm(cty);
-  if (!ctyNorm || addrNorm.includes(ctyNorm)) return addr;
-  const addrWords = new Set(addrNorm.split(/\s+/).filter(Boolean));
-  const ctyWords = ctyNorm.split(/\s+/).filter(Boolean);
-  if (ctyWords.length > 0 && ctyWords.every((w) => addrWords.has(w))) {
-    return addr;
-  }
-  return `${addr}, ${cty}`;
-}
+import { buildGoogleMapsUrl, formatUniqueAddress } from '../../lib/location';
 
 interface PriestScheduleRow {
   id: string;
