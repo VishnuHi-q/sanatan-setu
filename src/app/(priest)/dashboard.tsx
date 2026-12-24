@@ -13,7 +13,7 @@ import {
   TextInput,
   Linking,
 } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
@@ -315,7 +315,38 @@ export default function PriestDashboardScreen() {
     Record<string, DevoteeAvatarInfo>
   >({});
   const [dropsUsed30d, setDropsUsed30d] = useState(0);
+  const {
+    tab: paramTab,
+    bookingId: paramBookingId,
+    focusTs: paramFocusTs,
+  } = useLocalSearchParams<{
+    tab?: string | string[];
+    bookingId?: string | string[];
+    focusTs?: string | string[];
+  }>();
+  const routeTab = Array.isArray(paramTab) ? paramTab[0] : paramTab;
+  const routeBookingId = Array.isArray(paramBookingId)
+    ? paramBookingId[0]
+    : paramBookingId;
+  const routeFocusTs = Array.isArray(paramFocusTs)
+    ? paramFocusTs[0]
+    : paramFocusTs;
+
   const [activeTab, setActiveTab] = useState<DashboardTab>('incoming');
+  const [focusedBookingId, setFocusedBookingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (
+      routeTab === 'incoming' ||
+      routeTab === 'active' ||
+      routeTab === 'history'
+    ) {
+      setActiveTab(routeTab);
+    }
+    if (routeBookingId) {
+      setFocusedBookingId(routeBookingId);
+    }
+  }, [routeTab, routeBookingId, routeFocusTs]);
   const [areaFilterOnly, setAreaFilterOnly] = useState(true);
   const [priestGps, setPriestGps] = useState<{ lat: number; lng: number } | null>(null);
   const [locationModalOpen, setLocationModalOpen] = useState(false);
@@ -1199,7 +1230,15 @@ export default function PriestDashboardScreen() {
     activeTab === 'incoming'
       ? incomingBookings
       : activeTab === 'active'
-      ? activeBookings
+      ? focusedBookingId
+        ? [...activeBookings].sort((a, b) =>
+            a.id === focusedBookingId
+              ? -1
+              : b.id === focusedBookingId
+              ? 1
+              : 0
+          )
+        : activeBookings
       : historyBookings;
 
   const completedCount = historyBookings.filter(
@@ -1715,7 +1754,10 @@ export default function PriestDashboardScreen() {
                 return (
                   <TouchableOpacity
                     key={tab.key}
-                    onPress={() => setActiveTab(tab.key)}
+                    onPress={() => {
+                      setActiveTab(tab.key);
+                      if (tab.key !== 'active') setFocusedBookingId(null);
+                    }}
                     style={[
                       styles.segmentBtn,
                       active && { backgroundColor: theme.primary },
@@ -1934,10 +1976,13 @@ export default function PriestDashboardScreen() {
                       styles.bookingCard,
                       {
                         backgroundColor: theme.surface,
-                        borderColor: isSosIncoming
-                          ? '#DC2626'
-                          : isPreferredIncoming
-                          ? theme.borderActive
+                        borderColor:
+                          focusedBookingId === booking.id
+                            ? theme.primary
+                            : isSosIncoming
+                            ? '#DC2626'
+                            : isPreferredIncoming
+                            ? theme.borderActive
                           : theme.border,
                         borderWidth:
                           isSosIncoming || isPreferredIncoming ? 1.5 : 1,
@@ -2376,6 +2421,33 @@ export default function PriestDashboardScreen() {
 
                     {activeTab === 'active' && (
                       <View style={styles.activeOpsCol}>
+                        {focusedBookingId === booking.id ? (
+                          <View
+                            style={{
+                              alignSelf: 'flex-start',
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 5,
+                              paddingHorizontal: 9,
+                              paddingVertical: 4,
+                              borderRadius: 999,
+                              backgroundColor: theme.primaryContainer,
+                              borderWidth: 1,
+                              borderColor: theme.borderActive,
+                            }}
+                          >
+                            <Calendar size={12} color={theme.onPrimaryContainer} />
+                            <Text
+                              style={{
+                                fontSize: 11.5,
+                                fontWeight: '800',
+                                color: theme.onPrimaryContainer,
+                              }}
+                            >
+                              {isHi ? 'शेड्यूल से चुना गया' : 'Selected from Schedule'}
+                            </Text>
+                          </View>
+                        ) : null}
                         {/* Active-Only Call & WhatsApp Devotee Row */}
                         <View style={styles.contactRow}>
                           <TouchableOpacity

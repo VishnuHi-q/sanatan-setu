@@ -30,6 +30,7 @@ import {
   Moon,
   AlertCircle,
   Navigation,
+  Search,
   X,
 } from 'lucide-react-native';
 import { useAppSettings } from '../../context/AppSettingsContext';
@@ -161,6 +162,52 @@ export default function RitualDetailScreen() {
   const [slotCheckState, setSlotCheckState] = useState<
     'idle' | 'checking' | 'available' | 'busy' | 'blocked' | 'unavailable'
   >('idle');
+  const [switchPujaOpen, setSwitchPujaOpen] = useState(false);
+  const [switchQuery, setSwitchQuery] = useState('');
+  const [switchLoading, setSwitchLoading] = useState(false);
+  const [switchCatalog, setSwitchCatalog] = useState<
+    Array<{
+      id: string;
+      slug: string;
+      title_en: string;
+      title_hi: string;
+      duration_mins: number;
+      price_without_samagri: number;
+      price_with_samagri: number;
+      image_url: string | null;
+    }>
+  >([]);
+
+  const handleOpenSwitchPuja = async () => {
+    setSwitchQuery('');
+    setSwitchPujaOpen(true);
+    if (switchCatalog.length > 0) return;
+    setSwitchLoading(true);
+    try {
+      const { data } = await supabase
+        .from('rituals')
+        .select(
+          'id, slug, title_en, title_hi, duration_mins, price_without_samagri, price_with_samagri, image_url'
+        )
+        .order('title_en', { ascending: true });
+      if (data) setSwitchCatalog(data);
+    } catch {
+      // Keep list empty; user can retry or close
+    } finally {
+      setSwitchLoading(false);
+    }
+  };
+
+  const filteredSwitchCatalog = useMemo(() => {
+    const q = switchQuery.trim().toLowerCase();
+    if (!q) return switchCatalog;
+    return switchCatalog.filter(
+      (item) =>
+        item.title_en.toLowerCase().includes(q) ||
+        item.title_hi.toLowerCase().includes(q) ||
+        item.slug.toLowerCase().includes(q)
+    );
+  }, [switchCatalog, switchQuery]);
 
   useEffect(() => {
     setPreferredPriestId(initialPreferredPriestId || null);
@@ -553,12 +600,7 @@ export default function RitualDetailScreen() {
               ) : null}
               <View style={styles.prefActionRow}>
                 <TouchableOpacity
-                  onPress={() =>
-                    router.push({
-                      pathname: '/(tabs)/pujas',
-                      params: { preferred_priest_id: preferredPriestId },
-                    } as any)
-                  }
+                  onPress={handleOpenSwitchPuja}
                   style={[
                     styles.prefPoolBtn,
                     {
@@ -599,6 +641,177 @@ export default function RitualDetailScreen() {
               </View>
             </View>
           ) : null}
+
+          <Modal
+            visible={switchPujaOpen}
+            transparent
+            animationType="slide"
+            onRequestClose={() => setSwitchPujaOpen(false)}
+          >
+            <Pressable
+              style={styles.switchBackdrop}
+              onPress={() => setSwitchPujaOpen(false)}
+            >
+              <Pressable
+                style={[
+                  styles.switchSheet,
+                  { backgroundColor: theme.surface, borderColor: theme.border },
+                ]}
+                onPress={(e) => e.stopPropagation()}
+              >
+                <View
+                  style={[
+                    styles.switchHeader,
+                    { borderBottomColor: theme.border },
+                  ]}
+                >
+                  <View style={{ flex: 1, paddingRight: 10 }}>
+                    <Text style={[styles.switchTitle, { color: theme.text }]}>
+                      {isHi ? 'दूसरी पूजा चुनें' : 'Choose a Different Puja'}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.switchSub, { color: theme.textMuted }]}
+                    >
+                      {isHi
+                        ? 'आचार्य चयन बना रहेगा: ' + (preferredPriest?.full_name || 'चयनित आचार्य')
+                        : 'Keeping ' + (preferredPriest?.full_name || 'selected Acharya')}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => setSwitchPujaOpen(false)}
+                    style={[
+                      styles.switchCloseBtn,
+                      {
+                        backgroundColor: theme.surfaceSubtle,
+                        borderColor: theme.border,
+                      },
+                    ]}
+                  >
+                    <X size={18} color={theme.text} />
+                  </TouchableOpacity>
+                </View>
+
+                <View
+                  style={[
+                    styles.switchSearchBox,
+                    {
+                      backgroundColor: theme.surfaceSubtle,
+                      borderColor: theme.border,
+                    },
+                  ]}
+                >
+                  <Search size={16} color={theme.textMuted} />
+                  <TextInput
+                    value={switchQuery}
+                    onChangeText={setSwitchQuery}
+                    placeholder={
+                      isHi ? 'पूजा खोजें (जैसे गृह प्रवेश)...' : 'Search puja (e.g., Griha Pravesh)...'
+                    }
+                    placeholderTextColor={theme.textMuted}
+                    style={[styles.switchSearchInput, { color: theme.text }]}
+                  />
+                  {switchQuery.length > 0 ? (
+                    <TouchableOpacity onPress={() => setSwitchQuery('')}>
+                      <X size={15} color={theme.textMuted} />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.switchList}
+                >
+                  {switchLoading ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={theme.primary}
+                      style={{ marginVertical: 28 }}
+                    />
+                  ) : filteredSwitchCatalog.length === 0 ? (
+                    <Text style={[styles.switchEmpty, { color: theme.textMuted }]}>
+                      {isHi ? 'कोई पूजा नहीं मिली।' : 'No matching pujas found.'}
+                    </Text>
+                  ) : (
+                    filteredSwitchCatalog.map((item) => {
+                      const isCurrent = item.slug === ritual.slug;
+                      const hrs = (item.duration_mins / 60)
+                        .toFixed(1)
+                        .replace('.0', '');
+                      return (
+                        <TouchableOpacity
+                          key={item.id}
+                          activeOpacity={0.82}
+                          onPress={() => {
+                            setSwitchPujaOpen(false);
+                            if (isCurrent || !preferredPriestId) return;
+                            router.replace({
+                              pathname: '/ritual/[id]',
+                              params: {
+                                id: item.slug,
+                                preferred_priest_id: preferredPriestId,
+                              },
+                            } as any);
+                          }}
+                          style={[
+                            styles.switchRow,
+                            {
+                              backgroundColor: isCurrent
+                                ? theme.primaryContainer
+                                : theme.surfaceSubtle,
+                              borderColor: isCurrent
+                                ? theme.borderActive
+                                : theme.border,
+                            },
+                          ]}
+                        >
+                          {item.image_url ? (
+                            <Image
+                              source={{ uri: item.image_url }}
+                              style={styles.switchThumb}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            <View
+                              style={[
+                                styles.switchThumbFallback,
+                                { backgroundColor: theme.primary },
+                              ]}
+                            >
+                              <Sparkles size={16} color="#FFF8E7" />
+                            </View>
+                          )}
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              numberOfLines={1}
+                              style={[styles.switchRowTitle, { color: theme.text }]}
+                            >
+                              {isHi ? item.title_hi : item.title_en}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.switchRowMeta,
+                                { color: theme.textMuted },
+                              ]}
+                            >
+                              {hrs} {isHi ? 'घंटे' : 'hrs'} • ₹
+                              {Number(item.price_without_samagri).toLocaleString('en-IN')} / ₹
+                              {Number(item.price_with_samagri).toLocaleString('en-IN')}
+                            </Text>
+                          </View>
+                          {isCurrent ? (
+                            <CheckCircle2 size={16} color={theme.primary} />
+                          ) : (
+                            <ChevronRight size={16} color={theme.textMuted} />
+                          )}
+                        </TouchableOpacity>
+                      );
+                    })
+                  )}
+                </ScrollView>
+              </Pressable>
+            </Pressable>
+          </Modal>
 
           {/* Ritual Hero Image Card */}
           <View style={[styles.heroCard, { borderColor: theme.border }]}>
@@ -1603,4 +1816,68 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   prefPoolBtnText: { fontSize: 12, fontWeight: '700' },
+  switchBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.58)',
+    justifyContent: 'flex-end',
+  },
+  switchSheet: {
+    maxHeight: '80%',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderWidth: 1,
+    borderBottomWidth: 0,
+    overflow: 'hidden',
+  },
+  switchHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+  },
+  switchTitle: { fontSize: 17, fontWeight: '800' },
+  switchSub: { fontSize: 12.5, marginTop: 2 },
+  switchCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginTop: 12,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    height: 42,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  switchSearchInput: { flex: 1, fontSize: 13.5 },
+  switchList: { padding: 16, paddingTop: 6, paddingBottom: 30, gap: 9 },
+  switchEmpty: { textAlign: 'center', fontSize: 13, marginVertical: 24 },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    padding: 10,
+    borderRadius: 13,
+    borderWidth: 1,
+  },
+  switchThumb: { width: 46, height: 46, borderRadius: 10 },
+  switchThumbFallback: {
+    width: 46,
+    height: 46,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  switchRowTitle: { fontSize: 14, fontWeight: '800' },
+  switchRowMeta: { fontSize: 12, marginTop: 2 },
 });

@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
+  Linking,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -25,9 +26,35 @@ import {
   AlertCircle,
   CheckCircle2,
   PackageCheck,
+  Navigation,
 } from 'lucide-react-native';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { supabase } from '../../lib/supabase';
+import { buildGoogleMapsUrl } from '../../lib/location';
+
+function formatUniqueAddress(
+  address?: string | null,
+  city?: string | null
+): string {
+  const addr = (address || '').trim();
+  const cty = (city || '').trim();
+  if (!addr) return cty;
+  if (!cty) return addr;
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[\s,()\-./\\]+/g, ' ')
+      .trim();
+  const addrNorm = norm(addr);
+  const ctyNorm = norm(cty);
+  if (!ctyNorm || addrNorm.includes(ctyNorm)) return addr;
+  const addrWords = new Set(addrNorm.split(/\s+/).filter(Boolean));
+  const ctyWords = ctyNorm.split(/\s+/).filter(Boolean);
+  if (ctyWords.length > 0 && ctyWords.every((w) => addrWords.has(w))) {
+    return addr;
+  }
+  return `${addr}, ${cty}`;
+}
 
 interface PriestScheduleRow {
   id: string;
@@ -44,6 +71,8 @@ interface UpcomingBookingRow {
   time_slot: string;
   city: string;
   address: string;
+  devotee_lat: number | null;
+  devotee_lng: number | null;
   with_samagri: boolean;
   total_amount: number;
   booking_status: string;
@@ -208,6 +237,8 @@ export default function PriestScheduleScreen() {
           time_slot,
           city,
           address,
+          devotee_lat,
+          devotee_lng,
           with_samagri,
           total_amount,
           booking_status,
@@ -484,11 +515,10 @@ export default function PriestScheduleScreen() {
             ) : (
               upcoming.map((item) => {
                 const ritual = getRitualMeta(item.ritual);
+                const fullAddress = formatUniqueAddress(item.address, item.city);
                 return (
-                  <TouchableOpacity
+                  <View
                     key={item.id}
-                    activeOpacity={0.85}
-                    onPress={() => router.navigate('/(priest)/dashboard' as any)}
                     style={[
                       styles.agendaCard,
                       { backgroundColor: theme.surface, borderColor: theme.border },
@@ -530,7 +560,7 @@ export default function PriestScheduleScreen() {
                         numberOfLines={2}
                         style={[styles.agendaMetaText, { color: theme.textSecondary }]}
                       >
-                        {item.address}, {item.city}
+                        {fullAddress}
                       </Text>
                     </View>
 
@@ -553,14 +583,88 @@ export default function PriestScheduleScreen() {
                           </View>
                         ) : null}
                       </View>
-                      <View style={styles.openDispatchRow}>
-                        <Text style={[styles.openDispatchText, { color: theme.primary }]}>
-                          {isHi ? 'डिस्पैच खोलें' : 'Open Dispatch'}
-                        </Text>
-                        <ChevronRight size={15} color={theme.primary} />
-                      </View>
                     </View>
-                  </TouchableOpacity>
+
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                      <TouchableOpacity
+                        activeOpacity={0.82}
+                        onPress={() => {
+                          const url = buildGoogleMapsUrl({
+                            latitude: item.devotee_lat ?? null,
+                            longitude: item.devotee_lng ?? null,
+                            address: fullAddress,
+                          });
+                          Linking.openURL(url).catch(() => {});
+                        }}
+                        style={{
+                          flex: 1,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 6,
+                          paddingVertical: 9,
+                          paddingHorizontal: 10,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: theme.border,
+                          backgroundColor: theme.surfaceSubtle,
+                        }}
+                      >
+                        <Navigation size={13} color={theme.primary} />
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: 12.5, fontWeight: '700', color: theme.text }}
+                        >
+                          {isHi ? 'दिशा-निर्देश' : 'Directions'}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        activeOpacity={0.82}
+                        onPress={() =>
+                          router.navigate({
+                            pathname: '/(priest)/dashboard',
+                            params: {
+                              tab: 'active',
+                              bookingId: item.id,
+                              focusTs: String(Date.now()),
+                            },
+                          } as any)
+                        }
+                        style={{
+                          flex: 1.2,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 4,
+                          paddingVertical: 9,
+                          paddingHorizontal: 10,
+                          borderRadius: 10,
+                          borderWidth: 1,
+                          borderColor: theme.borderActive,
+                          backgroundColor: theme.primaryContainer,
+                        }}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: '800',
+                            color: theme.onPrimaryContainer,
+                          }}
+                        >
+                          {item.booking_status === 'accepted'
+                            ? isHi
+                              ? 'पूजा प्रबंधन'
+                              : 'Manage Puja'
+                            : isHi
+                            ? 'जॉब / PIN खोलें'
+                            : 'Open Job / PIN'}
+                        </Text>
+                        <ChevronRight size={14} color={theme.onPrimaryContainer} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
                 );
               })
             )}
