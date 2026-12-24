@@ -162,7 +162,7 @@ export default function ProfileScreen() {
         return;
       }
 
-      const res = await pickAndUploadAvatar(uid);
+      const res = await pickAndUploadAvatar(uid, 'devotee');
       if (res.cancelled) return;
       if (res.error || !res.url) {
         setAvatarMsg({

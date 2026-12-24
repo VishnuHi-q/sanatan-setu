@@ -12,7 +12,8 @@ export interface AvatarUploadResult {
  * and returns a cache-busted public URL. Works on both Web and Native.
  */
 export async function pickAndUploadAvatar(
-  userId: string
+  userId: string,
+  variant: 'devotee' | 'priest' = 'devotee'
 ): Promise<AvatarUploadResult> {
   try {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -45,7 +46,7 @@ export async function pickAndUploadAvatar(
       ? 'webp'
       : 'jpg';
 
-    const filePath = `${userId}/avatar.${ext}`;
+    const filePath = `${userId}/${variant}-avatar.${ext}`;
 
     const { error: uploadError } = await supabase.storage
       .from('avatars')

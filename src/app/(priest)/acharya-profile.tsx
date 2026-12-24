@@ -214,7 +214,7 @@ export default function PriestProfileScreen() {
       const { data: authData } = await supabase.auth.getUser();
       if (!authData.user) return;
 
-      const res = await pickAndUploadAvatar(authData.user.id);
+      const res = await pickAndUploadAvatar(authData.user.id, 'priest');
       if (res.cancelled) return;
       if (res.error || !res.url) {
         setBannerError(res.error || 'Failed to upload profile photo.');
