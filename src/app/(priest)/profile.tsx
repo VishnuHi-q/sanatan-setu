@@ -1,7 +1,8 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
+  Image,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
@@ -11,12 +12,12 @@ import {
   Pressable,
   RefreshControl,
 } from 'react-native';
+import { pickAndUploadAvatar } from '../../lib/avatar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StatusBar } from 'expo-status-bar';
 import {
-  User,
   MapPin,
   Phone,
   Edit3,
@@ -94,6 +95,10 @@ export default function PriestProfileScreen() {
   const [allowDualRole, setAllowDualRole] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
+
+  // Avatar state
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
   // Edit Modal state
   const [editOpen, setEditOpen] = useState(false);
@@ -181,6 +186,59 @@ export default function PriestProfileScreen() {
       loadProfile(false);
     }, [loadProfile])
   );
+
+  useEffect(() => {
+    if (!priest?.id) return;
+    let active = true;
+    (async () => {
+      const { data } = await supabase
+        .from('priest_profiles')
+        .select('avatar_url')
+        .eq('id', priest.id)
+        .maybeSingle();
+      if (active && data?.avatar_url) {
+        setAvatarUrl(data.avatar_url);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [priest?.id]);
+
+  const handleUpdateAvatar = async () => {
+    if (uploadingAvatar || !priest?.id) return;
+    setUploadingAvatar(true);
+    setBannerError(null);
+    setBannerSuccess(null);
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      if (!authData.user) return;
+
+      const res = await pickAndUploadAvatar(authData.user.id);
+      if (res.cancelled) return;
+      if (res.error || !res.url) {
+        setBannerError(res.error || 'Failed to upload profile photo.');
+        return;
+      }
+
+      const { error: dbErr } = await supabase
+        .from('priest_profiles')
+        .update({ avatar_url: res.url })
+        .eq('id', priest.id);
+
+      if (dbErr) {
+        setBannerError(dbErr.message);
+        return;
+      }
+
+      setAvatarUrl(res.url);
+      setBannerSuccess(
+        isHi ? 'प्रोफ़ाइल फ़ोटो अपडेट हो गई।' : 'Profile photo updated.'
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const openEditModal = () => {
     if (!priest) return;
@@ -401,24 +459,58 @@ export default function PriestProfileScreen() {
                   ]}
                 >
                   <View style={styles.identityTop}>
-                    <View
+                    <TouchableOpacity
+                      onPress={handleUpdateAvatar}
+                      disabled={uploadingAvatar}
+                      activeOpacity={0.8}
                       style={[
                         styles.avatarCircle,
                         {
                           backgroundColor: theme.primaryContainer,
                           borderColor: theme.primary,
+                          position: 'relative',
                         },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.avatarInitial,
-                          { color: theme.onPrimaryContainer },
-                        ]}
+                      {uploadingAvatar ? (
+                        <ActivityIndicator color={theme.primary} />
+                      ) : avatarUrl ? (
+                        <Image
+                          source={{ uri: avatarUrl }}
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            borderRadius: 999,
+                          }}
+                        />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.avatarInitial,
+                            { color: theme.onPrimaryContainer },
+                          ]}
+                        >
+                          {avatarInitial}
+                        </Text>
+                      )}
+                      <View
+                        style={{
+                          position: 'absolute',
+                          right: -2,
+                          bottom: -2,
+                          width: 24,
+                          height: 24,
+                          borderRadius: 12,
+                          backgroundColor: theme.primary,
+                          borderWidth: 2,
+                          borderColor: theme.surface,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
                       >
-                        {avatarInitial}
-                      </Text>
-                    </View>
+                        <Text style={{ fontSize: 11 }}>📷</Text>
+                      </View>
+                    </TouchableOpacity>
                     <View style={{ flex: 1 }}>
                       <View style={styles.nameRow}>
                         <Text

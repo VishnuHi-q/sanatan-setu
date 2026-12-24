@@ -1,7 +1,8 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
+  Image,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
@@ -32,6 +33,7 @@ import {
   Clock,
   AlertCircle,
 } from 'lucide-react-native';
+import { pickAndUploadAvatar } from '../../lib/avatar';
 import { useAppSettings } from '../../context/AppSettingsContext';
 import { supabase } from '../../lib/supabase';
 
@@ -208,6 +210,7 @@ export default function ProfileScreen() {
       setSigningOut(false);
     }
   };
+  
 
   const avatarInitial = fullName.trim() ? fullName.trim()[0].toUpperCase() : 'ॐ';
 
